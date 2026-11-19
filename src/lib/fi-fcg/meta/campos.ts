@@ -25,7 +25,7 @@ export interface Campo {
 }
 
 export interface SugestaoCampo {
-  origem: 'banco' | 'literatura';
+  origem: 'banco' | 'literatura' | 'mercado';
   texto: string;
   /** o que o botão "Usar" põe no campo (ele ainda precisa gravar) */
   preencher?: string;
@@ -126,9 +126,9 @@ export const CAMPOS: Campo[] = [
   meta('kg_ha', 'Kg desmamados por hectare', 'kg/ha', 1000),
   { ...meta('descarte', 'Descarte de vacas', '%', 100), sugestoes: [{ origem: 'literatura', texto: 'meta sugerida 14', preencher: '14', fontes: 'R2 p.4' }] },
 
-  { chave: 'preco_bezerro_kg', rotulo: 'Preço do bezerro', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, info: { oQue: 'Preço de venda do bezerro desmamado.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo, no último leilão.' } },
-  { chave: 'preco_bezerra_kg', rotulo: 'Preço da bezerra', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, info: { oQue: 'Preço de venda da bezerra que sobra.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo.' } },
-  { chave: 'preco_vaca_kg', rotulo: 'Preço da vaca de descarte', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, info: { oQue: 'Preço da vaca vendida ao frigorífico.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo.' } },
+  { chave: 'preco_bezerro_kg', rotulo: 'Preço do bezerro', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, sugestoes: [{ origem: 'mercado', texto: 'Nelore 8 a 10 meses: R$ 20,49/kg. Nas 3 últimas semanas variou de 20,49 a 21,11. Correa da Costa, leilão de machos 4895, 16/11/2026', preencher: '20.49', lidoEm: '16/11/2026', fontes: 'Correa da Costa' }, { origem: 'mercado', texto: 'Bezerro de 12 meses (240 kg) em MS: R$ 18,85/kg. Scot Consultoria, reposição, 18/11/2026', preencher: '18.85', lidoEm: '18/11/2026', fontes: 'Scot' }], info: { oQue: 'Preço de venda do bezerro desmamado.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo, no último leilão.' } },
+  { chave: 'preco_bezerra_kg', rotulo: 'Preço da bezerra', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, sugestoes: [{ origem: 'mercado', texto: 'Nelore fêmea 8 a 10 meses: R$ 16,85/kg. Correa da Costa, leilão de fêmeas 4896, 17/11/2026', preencher: '16.85', lidoEm: '17/11/2026', fontes: 'Correa da Costa' }], info: { oQue: 'Preço de venda da bezerra que sobra.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo.' } },
+  { chave: 'preco_vaca_kg', rotulo: 'Preço da vaca de descarte', grupo: 'economia', tipo: 'numero', escopo: 'grupo', unidade: 'R$/kg', min: 0, max: 100, pergunta: 56, sugestoes: [{ origem: 'mercado', texto: 'Vaca boiadeira: R$ 11,48/kg vivo. Correa da Costa, leilão de fêmeas 4896, 17/11/2026', preencher: '11.48', lidoEm: '17/11/2026', fontes: 'Correa da Costa' }, { origem: 'mercado', texto: 'Vaca gorda em Campo Grande/MS: R$ 361/@ à vista (arroba de carcaça, não é kg vivo). Com rendimento de 50%, dá cerca de R$ 12,03/kg vivo; o rendimento é seu. Scot Consultoria, 18/11/2026', lidoEm: '18/11/2026', fontes: 'Scot' }], info: { oQue: 'Preço da vaca vendida ao frigorífico.', ajuda: 'Estima a receita.', como: 'Reais por kg vivo.' } },
   custo('sal', 'Sal e suplementos'),
   custo('sanidade_iatf', 'Sanidade e IATF'),
   custo('pessoal', 'Funcionários'),

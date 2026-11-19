@@ -156,8 +156,8 @@ function GrupoForm({ titulo, campos, gravacoes }: { titulo: string; campos: Camp
                   <ul className="mt-1 space-y-1">
                     {l.campo.sugestoes.map((sg, i) => (
                       <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className={sg.origem === 'banco' ? 'text-emerald-300' : 'text-sky-300'}>
-                          {sg.origem === 'banco' ? `O que o sistema vê hoje (lido em ${sg.lidoEm})` : `Da literatura [${sg.fontes}]`}
+                        <span className={sg.origem === 'banco' ? 'text-emerald-300' : sg.origem === 'mercado' ? 'text-amber-300' : 'text-sky-300'}>
+                          {sg.origem === 'banco' ? `O que o sistema vê hoje (lido em ${sg.lidoEm})` : sg.origem === 'mercado' ? `Do mercado, ${sg.fontes} (lido em ${sg.lidoEm})` : `Da literatura [${sg.fontes}]`}
                         </span>
                         <span className="italic">{sg.texto}</span>
                         {sg.preencher != null && (
