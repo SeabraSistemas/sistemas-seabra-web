@@ -287,10 +287,7 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
   const cap = capacidade(
     p,
     ids.map((id) => ({
-      limpo: numP(p, chaveParam('area_campo_limpo_ha', id)),
-      caronal: numP(p, chaveParam('area_caronal_ha', id)),
-      cerrado: numP(p, chaveParam('area_cerrado_ha', id)),
-      cultivada: numP(p, chaveParam('area_cultivada_ha', id)),
+      area: numP(p, chaveParam('area_util_ha', id)),
       alaga: numP(p, chaveParam('area_alaga_ha', id)),
     })),
   );
@@ -463,7 +460,7 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Como calculo</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            {(cap.conta.length ? cap.conta : capacidade({}, [{ limpo: 0, caronal: 0, cerrado: 0, cultivada: 0, alaga: 0 }]).conta).map((x) => (
+            {(cap.conta.length ? cap.conta : capacidade({}, [{ area: 0, alaga: 0 }]).conta).map((x) => (
               <li key={x}>{x}</li>
             ))}
             <li>Capacidade = Σ (área × matéria seca × fator de uso) ÷ consumo do ano, mais o pasto cultivado; a lotação limite é a da estação mais apertada (a cheia), menos a sua reserva.</li>

@@ -73,7 +73,7 @@ export const METAS_SUGERIDAS: Record<ChaveIndicador, MetaSugerida> = {
   kg_ha: { valor: null, texto: 'sem referência publicada para o Pantanal; defina a sua', fontes: [] },
   descarte: { valor: 0.14, texto: '14% ao ano: descarte de matrizes da fazenda típica de 2023 no Pantanal', fontes: [{ ref: 'R2', pagina: 'p.4' }] },
   reposicao: { valor: null, texto: 'igual às saídas de vacas (descarte + mortes), para o número de vacas ficar estável', fontes: [{ ref: 'R51', pagina: 'p.21' }] },
-  lotacao: { valor: null, texto: 'a capacidade do pasto, que depende da área por tipo de pasto', fontes: [{ ref: 'R25', pagina: 'p.16, 20' }, { ref: 'R28', pagina: 'p.10–12' }] },
+  lotacao: { valor: null, texto: 'a capacidade do pasto, que depende da área de pasto útil', fontes: [{ ref: 'R25', pagina: 'p.16, 20' }, { ref: 'R28', pagina: 'p.10–12' }] },
 };
 
 /** Semáforo: regra minha, não da literatura. Aparece como sugestão aguardando aprovação. */
@@ -483,31 +483,30 @@ export interface Capacidade {
   conta: string[];
 }
 
+/** Matéria seca da braquiária humidícola, em kg por ha no ano (Embrapa Pantanal). Todo o pasto das fazendas é humidícola. */
+export const MS_HUMIDICOLA_KG_HA_ANO = 5000;
+/** Parte da matéria seca que o gado de fato colhe (a mesma de 48% do método da Embrapa Pantanal). */
+export const USO_PASTO_PCT = 48;
+
 /** Capacidade pelo método da Embrapa Pantanal, em UA de 450 kg comendo 2% do peso vivo. */
-export function capacidade(p: Parametros, areaPorFazenda: { limpo: number | null; caronal: number | null; cerrado: number | null; cultivada: number | null; alaga: number | null }[]): Capacidade {
+export function capacidade(p: Parametros, areaPorFazenda: { area: number | null; alaga: number | null }[]): Capacidade {
   const faltam: string[] = [];
-  const somar = (k: 'limpo' | 'caronal' | 'cerrado' | 'cultivada' | 'alaga') => {
+  const somar = (k: 'area' | 'alaga') => {
     if (areaPorFazenda.some((a) => a[k] == null)) return null;
     return areaPorFazenda.reduce((t, a) => t + (a[k] as number), 0);
   };
-  const limpo = somar('limpo');
-  const caronal = somar('caronal');
-  const cerrado = somar('cerrado');
-  const cultivada = somar('cultivada');
-  if (limpo == null || caronal == null || cerrado == null || cultivada == null) faltam.push('Área por tipo de pasto (campo limpo, caronal, campo cerrado e cultivado; 0 onde não houver)');
+  const area = somar('area');
+  if (area == null) faltam.push('Área de pasto útil');
   const reserva = num(p, 'reserva_pasto_pct');
   if (reserva == null) faltam.push('Reserva de pasto');
   const alaga = somar('alaga');
   if (alaga == null) faltam.push('Área que alaga na cheia (0 se não alaga)');
-  if (limpo == null || caronal == null || cerrado == null || cultivada == null) return { uaCapacidade: null, uaCheia: null, limite: null, faltam, conta: [] };
+  if (area == null) return { uaCapacidade: null, uaCheia: null, limite: null, faltam, conta: [] };
 
   const consumoUA = 450 * 0.02 * 365; // kg MS por UA por ano
-  const ms = limpo * 3000 * 0.48 + caronal * 4500 * 0.24 + cerrado * 2200 * 0.48;
-  const nativo = ms / consumoUA;
-  const cult = cultivada * 0.8;
-  const uaCapacidade = nativo + cult;
-  const limpoCheia = alaga == null ? null : Math.max(0, limpo - alaga);
-  const uaCheia = limpoCheia == null ? null : (limpoCheia * 3000 * 0.48 + caronal * 4500 * 0.24 + cerrado * 2200 * 0.48) / consumoUA + cult;
+  const uaPorHa = (MS_HUMIDICOLA_KG_HA_ANO * (USO_PASTO_PCT / 100)) / consumoUA;
+  const uaCapacidade = area * uaPorHa;
+  const uaCheia = alaga == null ? null : Math.max(0, area - alaga) * uaPorHa;
   const base = uaCheia ?? uaCapacidade;
   const limite = reserva == null ? null : base * (1 - reserva / 100);
   return {
@@ -516,11 +515,11 @@ export function capacidade(p: Parametros, areaPorFazenda: { limpo: number | null
     limite,
     faltam,
     conta: [
-      'Campo limpo e baixadas: 3.000 kg de matéria seca por ha no ano, 48% de uso [R25 p.20].',
-      'Caronal: 4.500 kg/ha/ano, 24% de uso [R25 p.20]. Campo cerrado: 2.200 kg/ha/ano, 48% de uso [R25 p.20].',
+      'Todo o pasto é braquiária humidícola: cerca de 5.000 kg de matéria seca por ha no ano [R33 p.5; R34 p.21].',
+      'O gado colhe 48% dessa matéria seca (o mesmo uso do método da Embrapa Pantanal) [R25 p.20].',
       'Consumo: 2% do peso vivo, 9 kg de matéria seca por dia para 1 UA de 450 kg [R25 p.16; R28 p.12].',
-      'Pasto cultivado de humidícola: 0,8 UA/ha no ano [R29 p.141].',
-      'Na cheia, a área que alaga sai do campo limpo e das baixadas [R25 p.20–21; R41 p.104].',
+      'Dá cerca de 0,73 UA/ha no ano; a Embrapa publica 0,8 UA/ha para a humidícola [R29 p.141].',
+      'Na cheia, a área que alaga sai da conta [R25 p.20–21; R41 p.104].',
     ],
   };
 }
@@ -623,10 +622,10 @@ export const CENARIOS: { id: Cenario; nome: string; precisa: string[] }[] = [
   { id: 'como_estou', nome: 'Como estou', precisa: [] },
   { id: 'metas', nome: 'Com as metas', precisa: [] },
   { id: 'melhora_prenhez', nome: 'Melhora da prenhez', precisa: [] },
-  { id: 'seca', nome: 'Seca severa', precisa: ['Área por tipo de pasto', 'Reserva de pasto'] },
+  { id: 'seca', nome: 'Seca severa', precisa: ['Área de pasto útil', 'Reserva de pasto'] },
   { id: 'preco', nome: 'Queda do preço do bezerro', precisa: ['Preço do bezerro', 'Custos'] },
-  { id: 'reducao_area', nome: 'Redução de área', precisa: ['Área por tipo de pasto'] },
-  { id: 'aumento_lotacao', nome: 'Aumento de lotação', precisa: ['Área por tipo de pasto', 'Reserva de pasto'] },
+  { id: 'reducao_area', nome: 'Redução de área', precisa: ['Área de pasto útil'] },
+  { id: 'aumento_lotacao', nome: 'Aumento de lotação', precisa: ['Área de pasto útil', 'Reserva de pasto'] },
 ];
 
 export interface AnoProjecao {
@@ -746,7 +745,7 @@ export function alertas(ctx: Contexto, ind: Indicador[], cap: Capacidade | null,
   const lot = by('lotacao');
   if (cap?.limite != null && lot.pontos[0]?.numerador != null) {
     if (lot.pontos[0].numerador > cap.limite) a.push({ nivel: 'alto', texto: `Lotação acima do limite: ${Math.round(lot.pontos[0].numerador)} UA para um limite de ${Math.round(cap.limite)} UA.` });
-  } else semDados.push('Excesso de lotação e risco de falta de pasto: faltam a área por tipo de pasto e a reserva.');
+  } else semDados.push('Excesso de lotação e risco de falta de pasto: faltam a área de pasto útil e a reserva.');
 
   if (!custosPreenchidos) semDados.push('Custo acima da meta: faltam os custos.');
   return { alertas: a, semDados };

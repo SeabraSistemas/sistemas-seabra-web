@@ -84,11 +84,6 @@ const meta = (chave: string, rotulo: string, unidade: string, max: number): Camp
 
 export const CAMPOS: Campo[] = [
   ha('area_util_ha', 'Área de pasto útil', 'A área que o gado de fato pasteja.', 41),
-  ha('area_campo_limpo_ha', 'Campo limpo e baixadas', 'Pasto nativo de campo limpo, borda de baía e vazante.', 43),
-  ha('area_caronal_ha', 'Caronal', 'Pasto nativo de capim-carona.', 43),
-  ha('area_cerrado_ha', 'Campo cerrado', 'Pasto nativo de campo cerrado.', 43),
-  ha('area_cultivada_ha', 'Pasto cultivado', 'Braquiária humidícola ou outro capim plantado.', 43),
-  { chave: 'capins', rotulo: 'Capins plantados', grupo: 'pasto', tipo: 'texto', escopo: 'fazenda', pergunta: 43, info: { oQue: 'Os capins do pasto cultivado.', ajuda: 'A capacidade do pasto cultivado depende do capim.', como: 'Ex.: humidícola, brizanta. Se souber, a área de cada um.' } },
   { ...ha('area_alaga_ha', 'Área que alaga na cheia', 'A parte do pasto que fica embaixo d’água na cheia.', 45), sugestoes: [{ origem: 'literatura', texto: 'Na Nhecolândia, cerca de 30% da área alaga por 3 a 4 meses (o número em hectares é seu)', fontes: 'R41 p.104' }] },
   { chave: 'meses_cheia', rotulo: 'Meses de cheia', grupo: 'pasto', tipo: 'texto', escopo: 'fazenda', pergunta: 44, sugestoes: [{ origem: 'literatura', texto: 'Aperto de fevereiro a maio (cheia) e de agosto a setembro (fim da seca)', fontes: 'R36 p.7' }], info: { oQue: 'Quando a área acima fica alagada.', ajuda: 'Define a estação mais apertada do ano.', como: 'Ex.: fevereiro a maio.' } },
   { chave: 'reserva_pasto_pct', rotulo: 'Reserva de pasto', grupo: 'pasto', tipo: 'numero', escopo: 'grupo', unidade: '%', min: 0, max: 80, pergunta: 48, info: { oQue: 'A folga de pasto que você quer guardar contra seca e cheia.', ajuda: 'A lotação limite vira a capacidade menos essa reserva.', como: 'Percentual. Não achei na literatura um valor publicado; a decisão é sua.' } },

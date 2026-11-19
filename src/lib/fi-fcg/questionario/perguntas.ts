@@ -346,11 +346,10 @@ export const SECOES: Secao[] = [
       {
         n: 43,
         texto: 'Quais capins existem além da humidícola? Informe, se souber, as áreas aproximadas de cada um.',
-        estado: 'sergio',
-        falta: 'Dizer os capins e a área de cada um.',
+        estado: 'felipe',
+        resposta: 'Todo o pasto é braquiária humidícola. A matéria seca vem da literatura: cerca de 5.000 kg por hectare no ano.',
         literatura: [
           { texto: 'Braquiária humidícola: 0,8 UA/ha no ano, até 1,0 UA/ha nas águas; cerca de 5.000 kg de matéria seca por hectare no ano.', fontes: [r('R29', 'p.141'), r('R33', 'p.5'), r('R34', 'p.21')] },
-          { texto: 'Pasto nativo da Nhecolândia: campo limpo com baixadas 3.000 kg MS/ha/ano; caronal 4.500; campo cerrado 2.200.', fontes: [r('R25', 'p.20')] },
         ],
       },
       {
@@ -507,7 +506,7 @@ export const RESPOSTAS_DO_SISTEMA: Record<number, string> = {
   26: 'Calculada pelo painel e comparada com a real: a reposição necessária sai das saídas de vacas do ano, ao lado da que aconteceu (20,7% das vacas em 2025, nas duas fazendas).',
   39: 'O painel projeta cabeças e desmamados por ano. Peso, arrobas, receita e mês de venda entram quando você preencher os preços.',
   41: 'Sim: área útil, sem APP e sem reserva legal, é a regra do painel.',
-  42: 'Por fazenda e por tipo de pasto, no painel. Invernada e piquete posso cadastrar no sistema se você quiser; hoje não há nenhum.',
+  42: 'Por fazenda, no painel. Todo o pasto é braquiária humidícola. Invernada e piquete posso cadastrar no sistema se você quiser; hoje não há nenhum.',
   55: 'Por UA, como o sistema já rateia os custos.',
   59: 'O painel já mostra no topo os 8 que você marcou na lista: prenhez, nascidos vivos, desmama, mortalidade, kg desmamados por matriz e por hectare, reposição e descarte, e lotação.',
   60: 'Sugeridas pela literatura e aprovadas por você: cada meta aparece com a fonte e a marca "aguardando sua aprovação" até você gravar a sua.',

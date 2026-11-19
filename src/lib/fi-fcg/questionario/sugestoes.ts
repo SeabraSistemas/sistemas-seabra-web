@@ -67,7 +67,6 @@ export const SUGESTOES: Record<number, Sugestao[]> = {
     banco('Machos 211–229 kg; fêmeas 180–229 kg', 'Peso real aos ~245 dias nas duas fazendas.', D17),
     lit('Machos 180 kg; fêmeas 165 kg', 'Peso aos 8 meses na fazenda típica do Pantanal em 2023.', [r('R2', 'p.5')]),
   ],
-  43: [lit('Humidícola: cerca de 5.000 kg de matéria seca por ha no ano e 0,8 UA/ha', 'Para o pasto nativo: campo limpo e baixadas 3.000, caronal 4.500, campo cerrado 2.200 kg/ha/ano.', [r('R29', 'p.141'), r('R33', 'p.5'), r('R34', 'p.21'), r('R25', 'p.20')])],
   45: [lit('Cerca de 30% da área alaga por 3 a 4 meses', 'Valor da Nhecolândia; na cheia, a invernada estudada perdeu 27% da capacidade.', [r('R41', 'p.104'), r('R25', 'p.20–21')])],
   46: [
     banco('Nenhum', 'O sistema não tem nenhum dado de forragem nem de chuva das duas fazendas.'),

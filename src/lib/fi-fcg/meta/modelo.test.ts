@@ -128,20 +128,25 @@ describe('indicadores', () => {
 });
 
 describe('capacidade', () => {
-  test('sem área por tipo: nenhum número, lista o que falta', () => {
-    const c = capacidade({}, [{ limpo: null, caronal: null, cerrado: null, cultivada: null, alaga: null }]);
+  test('sem área de pasto: nenhum número, lista o que falta', () => {
+    const c = capacidade({}, [{ area: null, alaga: null }]);
     assert.equal(c.uaCapacidade, null);
     assert.ok(c.faltam.length >= 2);
   });
 
-  test('método da Embrapa Pantanal: 1.000 ha de campo limpo = 1.000×3000×0,48 ÷ (9×365)', () => {
-    const c = capacidade({ reserva_pasto_pct: 10 }, [{ limpo: 1000, caronal: 0, cerrado: 0, cultivada: 0, alaga: 0 }]);
-    assert.ok(Math.abs((c.uaCapacidade ?? 0) - (1000 * 3000 * 0.48) / (9 * 365)) < 1e-9);
+  test('humidícola: 1.000 ha = 1.000×5000×0,48 ÷ (9×365)', () => {
+    const c = capacidade({ reserva_pasto_pct: 10 }, [{ area: 1000, alaga: 0 }]);
+    assert.ok(Math.abs((c.uaCapacidade ?? 0) - (1000 * 5000 * 0.48) / (9 * 365)) < 1e-9);
     assert.ok(Math.abs((c.limite ?? 0) - (c.uaCheia ?? 0) * 0.9) < 1e-9);
   });
 
+  test('na cheia, a área que alaga sai da conta', () => {
+    const c = capacidade({}, [{ area: 1000, alaga: 300 }]);
+    assert.ok(Math.abs((c.uaCheia ?? 0) - (700 * 5000 * 0.48) / (9 * 365)) < 1e-9);
+  });
+
   test('sem reserva: mostra capacidade, mas não o limite', () => {
-    const c = capacidade({}, [{ limpo: 1000, caronal: 0, cerrado: 0, cultivada: 100, alaga: 200 }]);
+    const c = capacidade({}, [{ area: 1000, alaga: 200 }]);
     assert.ok(c.uaCapacidade != null);
     assert.equal(c.limite, null);
     assert.ok(c.faltam.includes('Reserva de pasto'));
@@ -168,7 +173,7 @@ describe('reposição, projeção e alertas', () => {
 
   test('descarte represado aparece; sem área e sem custo, diz que não consegue avaliar', () => {
     const c = ctx();
-    const a = alertas(c, indicadores(c), capacidade({}, [{ limpo: null, caronal: null, cerrado: null, cultivada: null, alaga: null }]), false);
+    const a = alertas(c, indicadores(c), capacidade({}, [{ area: null, alaga: null }]), false);
     assert.ok(a.alertas.some((x) => x.texto.startsWith('Descarte represado')));
     assert.equal(a.semDados.length, 2);
   });

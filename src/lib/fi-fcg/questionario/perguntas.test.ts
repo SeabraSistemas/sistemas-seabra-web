@@ -13,7 +13,7 @@ test('86 perguntas, na ordem, em 11 seções', () => {
 test('a contagem por estado fecha 86', () => {
   const c = contagem();
   assert.equal(c.banco + c.literatura + c.felipe + c.sistema + c.sergio, 86);
-  assert.deepEqual([c.banco, c.literatura, c.felipe, c.sistema, c.sergio], [13, 3, 11, 22, 37]);
+  assert.deepEqual([c.banco, c.literatura, c.felipe, c.sistema, c.sergio], [13, 3, 12, 22, 36]);
 });
 
 test('quem tem resposta tem texto; o que é do Sérgio diz o que falta', () => {
@@ -67,8 +67,8 @@ test('sugestão só nas perguntas do proprietário, com data ou fonte', () => {
   }
 });
 
-test('sugestão não muda a contagem: 22 do sistema + 37 dele = 59 com campo de resposta', () => {
-  assert.equal(TODAS.filter(temCampoDeResposta).length, 59);
+test('sugestão não muda a contagem: 22 do sistema + 36 dele = 58 com campo de resposta', () => {
+  assert.equal(TODAS.filter(temCampoDeResposta).length, 58);
 });
 
 test('chave da resposta cabe no formato da tabela', () => {
