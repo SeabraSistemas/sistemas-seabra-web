@@ -214,7 +214,10 @@ describe('sugestões nos campos', () => {
     for (const c of CAMPOS)
       for (const s of c.sugestoes ?? []) {
         if (s.origem === 'banco') assert.match(s.lidoEm ?? '', /^\d{2}\/\d{2}\/\d{4}$/, c.chave);
-        else assert.ok(s.fontes && /R\d+/.test(s.fontes), c.chave);
+        else if (s.origem === 'mercado') {
+          assert.match(s.lidoEm ?? '', /^\d{2}\/\d{2}\/\d{4}$/, c.chave);
+          assert.ok(s.fontes, c.chave);
+        } else assert.ok(s.fontes && /R\d+/.test(s.fontes), c.chave);
         if (s.preencher != null) assert.equal(validarValor(c, s.preencher).ok, true, `${c.chave}: ${s.preencher}`);
       }
   });
