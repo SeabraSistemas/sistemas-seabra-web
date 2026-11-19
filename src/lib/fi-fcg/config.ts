@@ -15,6 +15,7 @@ export function spreadsheetId(): string | null {
 export const LINKS: NavLink[] = [
   { href: '/FI_FCG/meta', label: 'Meta' },
   { href: '/FI_FCG/questionario', label: 'Questionário' },
+  { href: '/FI_FCG/drone', label: 'Drone' },
 ];
 
 /** Abas tiradas do header em 18/11/2026; a página de cada uma redireciona para HOME_HREF. */
