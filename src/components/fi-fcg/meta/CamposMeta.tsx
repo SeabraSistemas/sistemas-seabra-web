@@ -51,7 +51,11 @@ function GrupoForm({ titulo, campos, gravacoes }: { titulo: string; campos: Camp
       return [chaveParam(l.campo.chave, l.propriedadeId), g?.valor == null ? '' : typeof g.valor === 'number' ? g.valor.toLocaleString('pt-BR', { maximumFractionDigits: 6 }) : String(g.valor)];
     }),
   );
+  const porFazenda = titulo === 'Custos e preços';
+  const [fazSel, setFazSel] = useState<number>(FAZENDAS[0].id);
   const [valores, setValores] = useState<Record<string, string>>(inicial);
+  const visiveis = porFazenda ? linhas.filter((l) => l.propriedadeId == null || l.propriedadeId === fazSel) : linhas;
+  const vaziosDe = (id: number | null) => linhas.filter((l) => l.propriedadeId === id && !(valores[chaveParam(l.campo.chave, id)] ?? '')).length;
   const vazios = linhas.filter((l) => !inicial[chaveParam(l.campo.chave, l.propriedadeId)]).length;
 
   function gravar(e: React.FormEvent) {
@@ -87,8 +91,29 @@ function GrupoForm({ titulo, campos, gravacoes }: { titulo: string; campos: Camp
         <h3 className="font-medium">{titulo}</h3>
         {vazios > 0 && <span className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">{vazios} em branco</span>}
       </div>
+      {porFazenda && (
+        <div className="mt-3">
+          <p className="mb-1.5 text-xs text-muted-foreground">Os custos são separados por fazenda. Escolha qual você está preenchendo:</p>
+          <div role="tablist" aria-label="Fazenda dos custos" className="flex flex-wrap gap-2 text-sm">
+            {FAZENDAS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={fazSel === f.id}
+                onClick={() => setFazSel(f.id)}
+                className={`rounded-full px-4 py-1.5 font-medium ${fazSel === f.id ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground hover:text-foreground'}`}
+              >
+                {f.nome}
+                {vaziosDe(f.id) > 0 && <span className="ml-1.5 text-xs opacity-80">· {vaziosDe(f.id)} em branco</span>}
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-sm font-medium">Custos da {FAZENDAS.find((f) => f.id === fazSel)!.nome}</p>
+        </div>
+      )}
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {linhas.map((l) => {
+        {visiveis.map((l) => {
           const k = chaveParam(l.campo.chave, l.propriedadeId);
           const g = gravacoes[k];
           const id = `campo-${k.replace(/[^a-z0-9]/gi, '-')}`;
@@ -97,7 +122,7 @@ function GrupoForm({ titulo, campos, gravacoes }: { titulo: string; campos: Camp
               <label htmlFor={id} className="flex items-center gap-1.5 text-sm">
                 <span>
                   {l.campo.rotulo}
-                  {l.sufixo && <span className="text-muted-foreground"> · {l.sufixo}</span>}
+                  {l.sufixo && !porFazenda && <span className="text-muted-foreground"> · {l.sufixo}</span>}
                   {l.campo.unidade && <span className="text-muted-foreground"> ({l.campo.unidade})</span>}
                 </span>
                 <InfoTip info={l.campo.info} />
