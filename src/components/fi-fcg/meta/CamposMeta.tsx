@@ -82,7 +82,7 @@ function GrupoForm({ titulo, campos, gravacoes }: { titulo: string; campos: Camp
   }
 
   return (
-    <form onSubmit={gravar} className="rounded-xl border border-border bg-card p-4">
+    <form id={titulo === 'Custos e preços' ? 'custos' : undefined} onSubmit={gravar} className="scroll-mt-24 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{titulo}</h3>
         {vazios > 0 && <span className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">{vazios} em branco</span>}

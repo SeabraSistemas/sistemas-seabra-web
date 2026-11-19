@@ -61,7 +61,7 @@ const custo = (chave: string, rotulo: string): Campo => ({
   rotulo,
   grupo: 'economia',
   tipo: 'numero',
-  escopo: 'grupo',
+  escopo: 'fazenda',
   unidade: 'R$/ano',
   min: 0,
   max: 1e9,

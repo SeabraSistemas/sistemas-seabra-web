@@ -291,7 +291,7 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
       alaga: numP(p, chaveParam('area_alaga_ha', id)),
     })),
   );
-  const custos = CAMPOS.filter((c) => c.chave.startsWith('custo.')).map((c) => numP(p, c.chave));
+  const custos = CAMPOS.filter((c) => c.chave.startsWith('custo.')).flatMap((c) => ids.map((id) => numP(p, chaveParam(c.chave, id))));
   const custosPreenchidos = custos.some((c) => c != null);
   const { alertas: als, semDados } = alertas(ctx, ind, cap, custosPreenchidos);
   const fr = frescor(fazendas, hoje);
@@ -361,6 +361,9 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
               {o.nome}
             </Link>
           ))}
+          <a href="#custos" className="rounded-full border border-amber-500/50 bg-amber-500/10 px-4 py-1.5 font-medium text-amber-300 hover:text-amber-200">
+            Custos por fazenda
+          </a>
         </nav>
         <dl className="grid gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-3">
           <div>
