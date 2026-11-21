@@ -68,9 +68,9 @@ function Tabela({ cab, linhas, destaque }: { cab: string[]; linhas: React.ReactN
   );
 }
 
-const P = ({ children }: { children: React.ReactNode }) => <p className="max-w-prose text-sm leading-relaxed">{children}</p>;
+const P = ({ children }: { children: React.ReactNode }) => <p className="text-sm leading-relaxed">{children}</p>;
 const L = ({ children }: { children: React.ReactNode }) => (
-  <ul className="max-w-prose list-disc space-y-1.5 pl-5 text-sm leading-relaxed">{children}</ul>
+  <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed">{children}</ul>
 );
 
 /** Prenhez no toque de 2026 por idade da vaca, Inhumas (último toque de maio a outubro). */
@@ -279,7 +279,7 @@ export default async function RelatorioPage() {
       </Secao>
 
       <Secao n="4" titulo="Reposição">
-        <ol className="max-w-prose list-decimal space-y-1.5 pl-5 text-sm leading-relaxed">
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed">
           <li>
             <strong>Matrizes na estação 2026/27:</strong> 2.494 − 330 vazias − 310 sem registro + 198 primíparas = <strong>2.052</strong>.
           </li>
@@ -350,7 +350,7 @@ export default async function RelatorioPage() {
       </Secao>
 
       <Secao n="7" titulo="Plano de manejo">
-        <ol className="max-w-prose list-decimal space-y-3 pl-5 text-sm leading-relaxed">
+        <ol className="list-decimal space-y-3 pl-5 text-sm leading-relaxed">
           <li>
             <strong>Ajustar a lotação antes da seca de 2027.</strong> As categorias que saem são as que não produzem bezerro ou que sobram na reposição:
             <ul className="mt-1.5 list-disc space-y-1 pl-5">
