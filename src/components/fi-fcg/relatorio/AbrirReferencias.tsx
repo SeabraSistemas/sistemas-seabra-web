@@ -9,7 +9,8 @@ export function AbrirReferencias() {
       const alvo = document.getElementById(id);
       const caixa = alvo?.closest('details');
       if (caixa && !caixa.open) caixa.open = true;
-      alvo?.scrollIntoView({ block: 'center' });
+      // espera o <details> abrir e a página crescer antes de rolar
+      requestAnimationFrame(() => requestAnimationFrame(() => alvo?.scrollIntoView({ block: 'center' })));
     }
     function aoClicar(e: MouseEvent) {
       const a = (e.target as HTMLElement | null)?.closest('a[href^="#ref-"]');
