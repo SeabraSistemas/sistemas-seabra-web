@@ -13,6 +13,7 @@ export function spreadsheetId(): string | null {
  * para a Meta e o código continua no repositório (ver ABAS_OCULTAS).
  */
 export const LINKS: NavLink[] = [
+  { href: '/FI_FCG/relatorio', label: 'Relatório' },
   { href: '/FI_FCG/meta', label: 'Meta' },
   { href: '/FI_FCG/questionario', label: 'Questionário' },
   { href: '/FI_FCG/drone', label: 'Drone' },
