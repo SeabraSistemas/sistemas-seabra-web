@@ -16,6 +16,7 @@ export const LINKS: NavLink[] = [
   { href: '/FI_FCG/relatorio', label: 'Relatório' },
   { href: '/FI_FCG/meta', label: 'Meta' },
   { href: '/FI_FCG/descarte', label: 'Descarte' },
+  { href: '/FI_FCG/bezerros', label: 'Bezerros' },
   { href: '/FI_FCG/touros', label: 'Touros' },
   { href: '/FI_FCG/questionario', label: 'Questionário' },
   { href: '/FI_FCG/drone', label: 'Drone' },

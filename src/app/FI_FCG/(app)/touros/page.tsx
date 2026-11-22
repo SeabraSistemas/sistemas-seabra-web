@@ -75,7 +75,7 @@ export default async function TourosPage({ searchParams }: { searchParams: Promi
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Numero rotulo="Touros hoje" valor={n0(touros.length)} nota={`${touros.filter((t) => t.propriedade_id === 739).length} Inhumas · ${touros.filter((t) => t.propriedade_id === 740).length} Campina Grande`} />
         <Numero rotulo="Fêmeas no repasse, última estação" valor={`${n0(plantel.femeasRepasse[0])}–${n0(plantel.femeasRepasse[1])}`} nota="vazias na IATF, mais as sem toque cedo" />
-        <Numero rotulo="Touros necessários" valor={`${plantel.necessarios[0]}–${plantel.necessarios[1]}`} nota="1 touro para 25–30 fêmeas" />
+        <Numero rotulo="Touros necessários" valor={`${plantel.necessarios[0]}–${plantel.necessarios[1]}`} nota="1:40 com andrológico até 1:25" />
         <Numero rotulo="Touros novos por ano" valor={`${plantel.reposicaoAno[0]}–${plantel.reposicaoAno[1]}`} nota="descarte de 15–25% ao ano" />
       </section>
 

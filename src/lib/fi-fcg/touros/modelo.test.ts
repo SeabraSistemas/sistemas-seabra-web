@@ -74,10 +74,10 @@ describe('ranqueamento', () => {
 });
 
 describe('plantel de touros', () => {
-  test('1:30 no mínimo e 1:25 no máximo, descarte de 15–25%', () => {
+  test('1:40 no mínimo e 1:25 no máximo, descarte de 15–25%', () => {
     const p = plantel([1200, 1600]);
-    assert.deepEqual(p.necessarios, [40, 64]);
-    assert.deepEqual(p.reposicaoAno, [6, 16]);
+    assert.deepEqual(p.necessarios, [30, 64]);
+    assert.deepEqual(p.reposicaoAno, [5, 16]);
   });
 
   test('fêmeas no repasse: vazias no primeiro toque da IATF, mais as sem toque cedo', () => {

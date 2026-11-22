@@ -135,10 +135,11 @@ export interface Plantel {
 /**
  * Touros de repasse necessários. Fêmeas no repasse: as que deram vazias no toque
  * da IATF (mínimo) até essas mais as que não tiveram toque cedo (máximo). Relação
- * de 1:25 a 1:30 (N27 p.26); descarte anual de 15% (N41 p.16) a 25%.
+ * de 1:40, com exame andrológico, como funcionou na Campina Grande (N28 p.6), a
+ * 1:25 da monta natural (N27 p.26); descarte anual de 15% (N41 p.16) a 25%.
  */
 export function plantel(repasse: [number, number]): Plantel {
-  const necessarios: [number, number] = [Math.ceil(repasse[0] / 30), Math.ceil(repasse[1] / 25)];
+  const necessarios: [number, number] = [Math.ceil(repasse[0] / 40), Math.ceil(repasse[1] / 25)];
   return {
     femeasRepasse: repasse,
     necessarios,
