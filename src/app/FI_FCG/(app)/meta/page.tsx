@@ -95,7 +95,7 @@ const EXPLICA: Record<Indicador['chave'], ExplicaIndicador> = {
   desmama: {
     oQue: 'De cada 100 fêmeas tocadas, quantos bezerros chegaram vivos à desmama.',
     serve: 'É o número de bezerros que a fazenda de fato tem para vender ou reter.',
-    calculo: 'Crias nascidas vivas, menos as que morreram antes de 210 dias ÷ fêmeas tocadas. A desmama não é lançada, então conto a cria viva aos 7 meses.',
+    calculo: 'Crias nascidas vivas, menos as que morreram antes de 210 dias ÷ fêmeas tocadas. A desmama foi lançada em 22/11 por estimativa (nascimento + 270 dias, sem peso) e não mede perda, então conto a cria viva aos 7 meses.',
   },
   mortalidade: {
     oQue: 'De cada 100 bezerros nascidos vivos, quantos morreram antes da desmama.',

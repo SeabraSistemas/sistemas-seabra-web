@@ -295,14 +295,14 @@ export function indicadores(ctx: Contexto): Indicador[] {
     est.map((e) => ({ y: e.y, valor: div(e.nascidos_vivos - e.mortos_antes_210, e.tocadas), completude: completudeDesmama(e, hoje), numerador: e.nascidos_vivos - e.mortos_antes_210, denominador: e.tocadas })),
     {
       formula: '(nascidos vivos − mortos antes de 210 dias) ÷ fêmeas tocadas',
-      numerador: 'crias nascidas vivas que chegaram vivas aos 210 dias (a desmama não é lançada)',
+      numerador: 'crias nascidas vivas que chegaram vivas aos 210 dias (a desmama lançada é estimada, nascimento + 270 dias)',
       denominador: 'fêmeas tocadas no ano Y',
       janela: 'estação Y; só fecha quando todas as crias passaram de 210 dias',
       unidade: '% das fêmeas tocadas',
       fonte: FONTE,
     },
     [],
-    ['A desmama não é lançada: conto a cria viva aos 210 dias (7 meses).'],
+    ['A desmama lançada é estimada (nascimento + 270 dias, sem peso): conto a cria viva aos 210 dias (7 meses).'],
   );
 
   const mortPontos = est.map((e) => ({ y: e.y, valor: div(e.mortos_antes_210, e.nascidos_vivos), completude: completudeDesmama(e, hoje), numerador: e.mortos_antes_210, denominador: e.nascidos_vivos }));

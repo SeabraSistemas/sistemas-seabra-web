@@ -189,8 +189,8 @@ export default async function RelatorioPage() {
             ['Novilhas prenhes (parem nesta safra)', '180', '18', '198'],
             ['Novilhas de 2024/25 aptas, sem toque', '32', '433', '465'],
             ['Novilhas que deram vazias no toque de junho/2026 (218 reinseminadas em out–nov/2026)', '—', '228', '228'],
-            ['Bezerras desmamadas da safra 2025/26', '72', '950', '1.022'],
-            ['Bezerros machos da safra 2025/26', '126', '447', '573'],
+            ['Bezerras da safra 2025/26 (já desmamadas)', '72 (56)', '950 (949)', '1.022 (1.005)'],
+            ['Bezerros machos da safra 2025/26 (já desmamados)', '126 (105)', '447 (442)', '573 (547)'],
             ['Machos de recria da safra 2024/25', '62', '111', '173'],
             ['Crias ao pé da safra 2026/27', '374', '308', '682'],
             ['Touros', '16', '10', '26'],
@@ -214,7 +214,7 @@ export default async function RelatorioPage() {
             grupo, 0,90. É o desenho que o documento de organização propõe, e as decisões valem para o grupo.
           </li>
           <li>
-            <strong>A cria pura não mantém macho depois da desmama</strong> <F c={[['R2', 'p.5'], ['R52', 'p.17–18']]} />. Ainda há 573 bezerros desmamados e
+            <strong>A cria pura não mantém macho depois da desmama</strong> <F c={[['R2', 'p.5'], ['R52', 'p.17–18']]} />. Ainda há 573 bezerros machos da safra 2025/26, 547 deles já desmamados, e
             173 machos de recria nas fazendas. A exceção são os candidatos a touro (seção 8).
           </li>
         </L>
@@ -630,7 +630,7 @@ export default async function RelatorioPage() {
           linhas={[
             ['Prenhez das vacas, toque de 2026', '84%', '92% com IA e repasse', <span key="a">81–97% no Pantanal com tecnologia<F c={[['R20', 'p.7'], ['R13', 'p.13']]} /></span>],
             ['Natalidade, safra 2025/26', '73%', '85–87%', <span key="b">65–70% no Pantanal com tecnologia<F c={[['R4', 'p.24']]} /></span>],
-            ['Desmama', 'não é lançada', '80–85%', <span key="c">76% nas fazendas de melhor margem<F c={[['N5', 'p.8']]} /></span>],
+            ['Desmama', 'estimada, sem peso', '80–85%', <span key="c">76% nas fazendas de melhor margem<F c={[['N5', 'p.8']]} /></span>],
             ['Mortalidade até a desmama', '1,4–1,8% registrada', '5%', <span key="h">5–10% com tecnologia<F c={[['R4', 'p.24']]} />: falta anotar</span>],
             ['kg de bezerro desmamado por vaca exposta', '≈ 146 kg', '171 kg (painel)', <span key="d">138 kg em quem descarta vazia<F c={[['N5', 'p.8']]} /></span>],
             ['kg de bezerro desmamado por ha por ano', '≈ 104 kg', '123 kg (painel)', <span key="e">65,5 kg no sistema melhorado da Embrapa<F c={[['N1', 'p.50–51']]} /></span>],
@@ -644,7 +644,7 @@ export default async function RelatorioPage() {
           ]}
         />
         <p className="text-xs text-muted-foreground">
-          kg por vaca e por ha: 2.061 nascidos na safra 2025/26, 7% de mortalidade até a desmama <F c={[['R2', 'p.4']]} />, porque a desmama não é lançada, e 216
+          kg por vaca e por ha: 2.061 nascidos na safra 2025/26, 7% de mortalidade até a desmama <F c={[['R2', 'p.4']]} />, porque a desmama foi lançada por estimativa (nascimento + 270 dias, sem pesagem) e não mede perda, e 216
           kg na desmama; vaca exposta = 2.839 tocadas. Custo do ano gravado no painel:
           R$ 1,62 mi na Inhumas e R$ 2,71 mi na Campina Grande.
         </p>

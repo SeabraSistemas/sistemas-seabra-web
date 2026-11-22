@@ -292,8 +292,8 @@ export const SECOES: Secao[] = [
         n: 34,
         texto: 'Qual é a época normal de nascimentos e de desmama? Há mais de uma safra por ano?',
         estado: 'banco',
-        resposta: 'Uma safra por ano: partos de setembro a fevereiro, com pico de novembro a janeiro. A desmama não é lançada; pela pesagem, os bezerros saem com cerca de 8 meses. Confirme o mês da desmama.',
-        dados: [b('Só 31 animais com data de desmama no banco.')],
+        resposta: 'Uma safra por ano: partos de setembro a fevereiro, com pico de novembro a janeiro. A desmama não era lançada; pela pesagem, os bezerros saem com cerca de 8 meses. Confirme o mês da desmama.',
+        dados: [b('Até 21/11 só 31 animais tinham data de desmama. Em 22/11, 1.021 ganharam a data por estimativa: nascimento + 270 dias, sem peso.')],
       },
       {
         n: 35,
