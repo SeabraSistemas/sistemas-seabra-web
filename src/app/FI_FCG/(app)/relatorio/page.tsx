@@ -168,8 +168,8 @@ export default async function RelatorioPage() {
             cabeça (seção 6).
           </li>
           <li>
-            <strong>Touros:</strong> 26 para 1.200–1.600 fêmeas no repasse. Com exame andrológico e 1:40, que funcionou na Campina Grande, são cerca de 30 a 40.
-            O primeiro touro criado em casa fica pronto em 2028/29 (seção 8).
+            <strong>Touros:</strong> 26 para 780 a 1.900 fêmeas no touro. Com exame andrológico e 1:40, que funcionou na Campina Grande, são 20 a 48. O primeiro
+            touro criado em casa fica pronto em 2028/29 (seção 8).
           </li>
         </L>
         <P>
@@ -533,16 +533,17 @@ export default async function RelatorioPage() {
         <Tabela
           cab={['Repasse', 'Hoje', 'Necessário']}
           linhas={[
-            ['Fêmeas que vão ao touro depois da IATF', '1.200 a 1.600', '—'],
-            ['Touros', '26', <span key="t">30 a 40 com andrológico e 1:40; 40 a 64 na relação de monta natural, 1:25 a 1:30<F c={[['N27', 'p.26']]} /></span>],
-            ['Fêmeas por touro', '1:46 a 1:62', <span key="r">1:20 a 1:30 (meta do Sérgio)</span>],
+            ['Fêmeas no touro na estação 2025/26', '780 a 1.900', '—'],
+            ['Touros', '26', <span key="t">20 a 48 com andrológico e 1:40; 32 a 76 na relação de monta natural, 1:25<F c={[['N27', 'p.26']]} /></span>],
+            ['Fêmeas por touro', '1:30 a 1:73', <span key="r">1:20 a 1:30 (meta do Sérgio)</span>],
             ['Touros novos por ano', '—', <span key="d">5 a 10: descarte de 15% ao ano na simulação da Embrapa<F c={[['N41', 'p.16']]} />, mais a reprovação no andrológico (premissa minha: até 25%)</span>],
           ]}
           destaque={[1]}
         />
         <L>
           <li>
-            <strong>A Inhumas está no limite de touro.</strong> Na IATF, 54% das vacas da Inhumas e 36% das da Campina Grande ficaram vazias e foram ao repasse.
+            <strong>A Inhumas está no limite de touro.</strong> Na IATF, 54% das vacas da Inhumas e 36% das da Campina Grande ficaram vazias e foram ao repasse:
+            são 780 fêmeas. Outras 1.120 não tiveram toque cedo; se foram direto ao touro, a carga sobe para 1.900, e isso precisa ser confirmado.
             A Campina foi ao repasse com cerca de 1 touro para 40 vacas e fechou com 92% nas vacas; a Inhumas, com cerca de 1:49, ficou abaixo. Com touro
             avaliado, Nelore emprenhou bem até 1:40–1:80 <F c={[['N28', 'p.6']]} />, mas sem exame andrológico 20% ou mais dos touros são reprovados, e no Brasil
             53% de 628 touros em serviço tinham baixa fertilidade <F c={[['N29', 'p.1–2']]} />. A relação de 1:25–30 vem de monta natural; para o repasse depois
@@ -636,7 +637,7 @@ export default async function RelatorioPage() {
             ['Peso do bezerro ÷ peso da vaca', '44%', '—', <span key="f">acima de 40%<F c={[['N14', 'p.3–5']]} /></span>],
             ['Intervalo entre partos', '12,2–12,8 meses', '—', <span key="g">meta de 12 meses<F c={[['R1', 'p.12']]} /></span>],
             ['Idade ao primeiro parto', '38–39 meses', '33–40 meses', <span key="i">36–40 meses com tecnologia<F c={[['R4', 'p.24']]} /></span>],
-            ['Fêmeas por touro no repasse', '1:46 a 1:62', '1:20–30', <span key="j">1:25–30<F c={[['N27', 'p.26']]} /></span>],
+            ['Fêmeas por touro no repasse', '1:30 a 1:73', '1:20–30', <span key="j">1:25–30<F c={[['N27', 'p.26']]} /></span>],
             ['Duração da estação de monta', '≈ 180 dias', '≈ 180 dias', <span key="k">90 dias; novilhas 45<F c={[['N27', 'p.12']]} /></span>],
             ['Vida útil da vaca', 'sai aos 13–14 anos', '13 anos', <span key="l">12–13,5 anos<F c={[['R2', 'p.4'], ['R3', 'p.3'], ['R19', 'p.18']]} /></span>],
             ['Custo por bezerro desmamado, safra 2025/26', '≈ R$ 2.620', '—', <span key="m">bezerro de 224 kg vale ≈ R$ 4.250<F c={[['M1']]} /></span>],
@@ -716,6 +717,9 @@ export default async function RelatorioPage() {
           <li>
             <strong>IATF de abril de 2026 das novilhas da Campina Grande:</strong> 15 prenhes em 250, com cerca de 18 meses. Foi uma IATF fora da estação, ou
             exame lançado como diagnóstico?
+          </li>
+          <li>
+            <strong>1.120 fêmeas sem toque cedo na estação 2025/26:</strong> foram direto ao touro, sem IATF? Disso depende quantos touros faltam.
           </li>
           <li>
             <strong>Peso-alvo da bezerra:</strong> 200 kg na resposta do questionário e 220 kg no painel.
