@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { ABAS_OCULTAS, HOME_HREF, LINKS } from '@/lib/fi-fcg/config';
 import { MENSAGEM_DESATIVADO, rotaDesativada } from '@/lib/fi-fcg/desativado';
 
-test('header do /FI_FCG mostra Relatório, Meta, Questionário e Drone', () => {
-  assert.deepEqual(LINKS.map((l) => l.href), ['/FI_FCG/relatorio', '/FI_FCG/meta', '/FI_FCG/questionario', '/FI_FCG/drone']);
+test('header do /FI_FCG mostra Relatório, Meta, Descarte, Touros, Questionário e Drone', () => {
+  assert.deepEqual(LINKS.map((l) => l.href), ['/FI_FCG/relatorio', '/FI_FCG/meta', '/FI_FCG/descarte', '/FI_FCG/touros', '/FI_FCG/questionario', '/FI_FCG/drone']);
   assert.equal(HOME_HREF, '/FI_FCG/meta');
 });
 
