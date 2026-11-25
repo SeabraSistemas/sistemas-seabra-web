@@ -20,6 +20,8 @@ export const LINKS: NavLink[] = [
   // Os mesmos avisos que o robô manda no grupo do WhatsApp às 6h (15/10/2026).
   { href: '/sanri/avisos', label: 'Avisos' },
   { href: '/sanri/dieta', label: 'Dieta' },
+  // As duas listas de descarte de dezembro/2026, cabra por cabra (24/11/2026).
+  { href: '/sanri/descarte', label: 'Descarte' },
   // Conferência, Reprodução e Lactações saíram em 15/10/2026: a equipe passou a
   // lançar no app, e essas abas liam a planilha aposentada.
   { href: '/sanri/nomes', label: 'Nomes' },
