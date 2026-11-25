@@ -5,8 +5,9 @@ import dados from './descarte-dezembro-2026.json';
  *
  * Retrato fixo, gerado em 24/11/2026 a partir do banco do app (controle
  * leiteiro até 11/11/2026, lactações encerradas, pai e mãe). Junta as duas
- * listas: a da Maria Pia (animais para abate) e a do Felipe (descarte por
- * leite de 16/11). A decisão e o motivo de cada animal são do Felipe.
+ * seleções: a Seleção Maria Pia (animais para descarte, da proprietária) e a
+ * Seleção Seabra (descarte por produção de 16/11). A decisão e o motivo de
+ * cada animal são da Seabra.
  */
 export type Lista = 'dela' | 'minha' | 'ambas';
 export type Decisao = 'sai' | 'fica' | 'ctrl';
@@ -39,17 +40,29 @@ export type Descarte = {
 
 export const DESCARTE = dados as Descarte;
 
-/** Cenários do controle de 11/11: rebanho em lactação, descarte pela lista da Maria Pia e descarte por produção. */
+/**
+ * Cenários do controle de 11/11: situação atual e a média estimada depois de
+ * retirar os animais indicados em cada seleção. Ordem de parto pelo histórico
+ * de partos (embrapa_ordem_parto), não pelo campo do cadastro.
+ */
 export const CENARIOS = [
-  { titulo: 'Rebanho em lactação', cabras: 109, media: 2.61, litros: 283.9, destaque: false },
-  { titulo: 'Descarte pela lista da Maria Pia', cabras: 87, media: 2.75, litros: 239.6, destaque: false },
-  { titulo: 'Descarte por produção', cabras: 92, media: 2.79, litros: 257.0, destaque: true },
+  { titulo: 'Situação atual', rotulo: 'média por animal em lactação', cabras: 109, media: 2.61, litros: 283.9, ordem: 2.04, primiparas: 38, destaque: false },
+  { titulo: 'Após o descarte pela Seleção Maria Pia', rotulo: 'média estimada por animal em lactação', cabras: 87, media: 2.75, litros: 239.6, ordem: 1.95, primiparas: 39, destaque: false },
+  { titulo: 'Após o descarte pela Seleção Seabra', rotulo: 'média estimada por animal em lactação', cabras: 92, media: 2.79, litros: 257.0, ordem: 1.99, primiparas: 39, destaque: true },
+] as const;
+
+/** Produção média em 11/11 das 92 matrizes mantidas pela Seleção Seabra, por ordem de parto. */
+export const MEDIA_POR_ORDEM = [
+  { ordem: '1', matrizes: 36, media: 2.65 },
+  { ordem: '2', matrizes: 35, media: 2.71 },
+  { ordem: '3', matrizes: 11, media: 2.86 },
+  { ordem: '4 ou mais', matrizes: 10, media: 3.55 },
 ] as const;
 
 export const ROTULO_LISTA: Record<Lista, string> = {
-  dela: 'Lista da Maria Pia',
-  minha: 'Lista do Felipe',
-  ambas: 'Nas duas listas',
+  dela: 'Seleção Maria Pia',
+  minha: 'Seleção Seabra',
+  ambas: 'Nas duas seleções',
 };
 
 export const ROTULO_DECISAO: Record<Decisao, string> = { sai: 'Descarte', fica: 'Manter', ctrl: 'Reavaliar' };

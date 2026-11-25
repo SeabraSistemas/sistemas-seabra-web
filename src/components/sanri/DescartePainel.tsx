@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   CENARIOS,
+  MEDIA_POR_ORDEM,
   DESCARTE,
   ROTULO_DECISAO,
   ROTULO_LISTA,
@@ -17,7 +18,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Info } from './Info';
 
-/* Cores das listas: só nesta aba. Laranja e azul se distinguem também para daltônico; o roxo é "as duas". */
+/* Cores das seleções: só nesta aba. Laranja e azul se distinguem também para daltônico; o roxo é "as duas". */
 const COR: Record<Lista, string> = { dela: '#c2650a', minha: '#2b5fae', ambas: '#7a3e9d' };
 const VERDE = '#3f5a4a';
 const VERMELHO = '#93392a';
@@ -84,7 +85,7 @@ function Curva({ controles, corte, mini = false }: { controles: Controle[]; cort
   );
 }
 
-/* ---------- distribuição: produção de cada animal das listas no controle de 11/11 ---------- */
+/* ---------- distribuição: produção de cada animal das seleções no controle de 11/11 ---------- */
 function Distribuicao({ animais }: { animais: AnimalDescarte[] }) {
   const W = 640;
   const H = 220;
@@ -100,7 +101,7 @@ function Distribuicao({ animais }: { animais: AnimalDescarte[] }) {
     .sort((p, q) => Math.round(p.t / BW) - Math.round(q.t / BW) || ord[p.a.lista] - ord[q.a.lista]);
   const pilha = new Map<number, number>();
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Produção de cada animal das duas listas no controle de 11/11">
+    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Produção de cada animal das duas seleções no controle de 11/11">
       <rect x={x(0)} y={6} width={x(2.3) - x(0)} height={H - 36} fill="#f6ebe6" />
       <text x={x(0) + 4} y={18} fontSize={10} fill={VERMELHO}>
         abaixo do ponto de corte
@@ -262,9 +263,9 @@ export function DescartePainel() {
   const visiveis = animais.filter((a) => filtro === 'todas' || a.lista === filtro || a.decisao === filtro);
   const filtros: { f: Filtro; r: string; cor?: string }[] = [
     { f: 'todas', r: `Todas (${animais.length})` },
-    { f: 'dela', r: 'Só na lista da Maria Pia', cor: COR.dela },
-    { f: 'minha', r: 'Só na lista do Felipe', cor: COR.minha },
-    { f: 'ambas', r: 'Nas duas listas', cor: COR.ambas },
+    { f: 'dela', r: 'Só na Seleção Maria Pia', cor: COR.dela },
+    { f: 'minha', r: 'Só na Seleção Seabra', cor: COR.minha },
+    { f: 'ambas', r: 'Nas duas seleções', cor: COR.ambas },
     { f: 'sai', r: `Descarte (${conta('sai')})` },
     { f: 'fica', r: `Manter (${conta('fica')})` },
   ];
@@ -278,13 +279,18 @@ export function DescartePainel() {
 
       <section className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 text-ink shadow-card">
         <p>
-          O critério é elevar a produção média por animal em lactação. Matrizes abaixo do ponto de corte reduzem a eficiência produtiva do rebanho e entram
-          no descarte. Matrizes com média de lactação acima da média do capril são mantidas, mesmo com pendência de registro genealógico, padrão racial ou
-          verificação de parentesco: são elas que sustentam a eficiência leiteira e o resultado econômico da atividade.
+          Este painel, desenvolvido pela Seabra para o Capril Sanri, compara duas seleções de matrizes para descarte: a <b>Seleção Seabra</b>, feita pela
+          consultoria a partir da produção leiteira, e a <b>Seleção Maria Pia</b>, feita pela proprietária. Cada animal aparece com a cor da seleção em que
+          está; os que constam nas duas aparecem em roxo.
         </p>
         <p>
-          Reuni as duas listas, a da Maria Pia e a minha, e avaliei cada animal pelo controle leiteiro atual, pelo histórico de lactações e, na falta de
-          produção própria, pelo desempenho da ascendência.
+          O critério da Seleção Seabra é elevar a produção média por animal em lactação. Matrizes abaixo do ponto de corte reduzem a eficiência produtiva do
+          rebanho e são indicadas para descarte. Matrizes com média de lactação acima da média do capril são mantidas, mesmo com pendência de registro
+          genealógico, padrão racial ou verificação de parentesco, porque sustentam a eficiência leiteira e o resultado econômico da atividade.
+        </p>
+        <p>
+          Cada animal foi avaliado pelo controle leiteiro atual, pelo histórico de lactações e, na falta de produção própria, pelo desempenho da
+          ascendência.
         </p>
       </section>
 
@@ -296,23 +302,42 @@ export function DescartePainel() {
           >
             <span className="text-sm font-semibold text-ink">{c.titulo}</span>
             <span className="text-3xl font-bold text-ink">{litros(c.media, 2)} L/dia</span>
-            <span className="text-xs text-ink-2">média por animal em lactação</span>
+            <span className="text-xs text-ink-2">{c.rotulo}</span>
             <span className="text-sm text-ink-1">
               {c.cabras} matrizes · {litros(c.litros)} L/dia no total
+            </span>
+            <span className="text-sm text-ink-1">
+              ordem de parto média {litros(c.ordem, 2)} · {c.primiparas}% primíparas
             </span>
           </div>
         ))}
       </section>
-      <p className="-mt-3 text-sm text-ink-1">
-        Com o descarte por produção, o rebanho mantém cinco matrizes a mais, tem média por animal maior e produz 17,4 L/dia a mais do que com o descarte
-        pela lista da Maria Pia. As sete matrizes de maior produção daquela lista somam 20,0 L/dia.
-      </p>
+      <section className="-mt-3 flex flex-col gap-3 rounded-card border border-rule bg-paper p-4 text-sm text-ink shadow-card">
+        <p>
+          As médias estimadas usam o controle leiteiro de 11/11, retirando os animais indicados em cada seleção. Com a Seleção Seabra, o rebanho mantém cinco
+          matrizes a mais, tem média por animal maior e produz 17,4 L/dia a mais do que com a Seleção Maria Pia. As sete matrizes de maior produção
+          indicadas na Seleção Maria Pia somam 20,0 L/dia.
+        </p>
+        <p>
+          O rebanho em lactação é jovem: ordem de parto média de 2,0 e 39% de primíparas. Nas 92 matrizes mantidas pela Seleção Seabra, a produção sobe com
+          a ordem de parto, e a média estimada de 2,79 L/dia é compatível com essa estrutura de rebanho:
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {MEDIA_POR_ORDEM.map((o) => (
+            <div key={o.ordem} className="flex flex-col rounded-campo bg-paper-1 px-3 py-2">
+              <span className="text-xs text-ink-2">ordem de parto {o.ordem}</span>
+              <span className="text-lg font-bold">{litros(o.media, 2)} L/dia</span>
+              <span className="text-xs text-ink-2">{o.matrizes} matrizes</span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="flex flex-col gap-3 rounded-card border border-rule bg-paper p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-bold text-ink">Distribuição da produção no controle de 11/11</h2>
           <Info>
-            Cada ponto é um animal das duas listas, com a produção do controle de 11/11 (soma das duas ordenhas). A faixa vermelha está abaixo do ponto de
+            Cada ponto é um animal das duas seleções, com a produção do controle de 11/11 (soma das duas ordenhas). A faixa vermelha está abaixo do ponto de
             corte de 2,3 L/dia para multíparas; para primíparas o ponto de corte é 2,0 L/dia. A linha pontilhada é a média de todos os animais controlados
             em 11/11.
           </Info>
@@ -331,7 +356,7 @@ export function DescartePainel() {
             <div key={l} className="flex flex-col rounded-campo bg-paper-1 px-3 py-2" style={{ boxShadow: `inset 3px 0 0 ${COR[l]}` }}>
               <span className="text-xl font-bold text-ink">{litros(m, 2)} L/dia</span>
               <span className="text-xs text-ink-2">
-                média em 11/11 dos {n} animais {l === 'ambas' ? 'presentes nas duas listas' : l === 'minha' ? 'só na lista do Felipe' : 'só na lista da Maria Pia'}
+                média em 11/11 dos {n} animais {l === 'ambas' ? 'presentes nas duas seleções' : l === 'minha' ? 'só na Seleção Seabra' : 'só na Seleção Maria Pia'}
               </span>
             </div>
           ))}
@@ -378,10 +403,10 @@ export function DescartePainel() {
       </section>
 
       <section className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 text-sm text-ink shadow-card">
-        <h2 className="text-lg font-bold">Antes do abate</h2>
+        <h2 className="text-lg font-bold">Antes do descarte</h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Parte das matrizes foi coberta em setembro e outubro e está com diagnóstico de gestação pendente. Fazer o diagnóstico antes do abate.</li>
-          <li>A Floral aparece duas vezes na lista da Maria Pia. O Zeus já está inativo no sistema.</li>
+          <li>Parte das matrizes foi coberta em setembro e outubro e está com diagnóstico de gestação pendente. Fazer o diagnóstico antes do descarte.</li>
+          <li>A Floral aparece duas vezes na Seleção Maria Pia. O Zeus já está inativo no sistema.</li>
         </ul>
       </section>
     </div>
