@@ -39,11 +39,11 @@ export type Descarte = {
 
 export const DESCARTE = dados as Descarte;
 
-/** Cenários do controle de 11/11: rebanho todo, com a lista da Maria Pia e com a seleção pelo leite. */
+/** Cenários do controle de 11/11: rebanho em lactação, descarte pela lista da Maria Pia e descarte por produção. */
 export const CENARIOS = [
-  { titulo: 'Rebanho hoje', cabras: 109, media: 2.61, litros: 283.9, destaque: false },
-  { titulo: 'Com a lista da Maria Pia', cabras: 87, media: 2.75, litros: 239.6, destaque: false },
-  { titulo: 'Com a seleção pelo leite', cabras: 92, media: 2.79, litros: 257.0, destaque: true },
+  { titulo: 'Rebanho em lactação', cabras: 109, media: 2.61, litros: 283.9, destaque: false },
+  { titulo: 'Descarte pela lista da Maria Pia', cabras: 87, media: 2.75, litros: 239.6, destaque: false },
+  { titulo: 'Descarte por produção', cabras: 92, media: 2.79, litros: 257.0, destaque: true },
 ] as const;
 
 export const ROTULO_LISTA: Record<Lista, string> = {
@@ -52,7 +52,7 @@ export const ROTULO_LISTA: Record<Lista, string> = {
   ambas: 'Nas duas listas',
 };
 
-export const ROTULO_DECISAO: Record<Decisao, string> = { sai: 'Sai', fica: 'Fica', ctrl: 'Controlar' };
+export const ROTULO_DECISAO: Record<Decisao, string> = { sai: 'Descarte', fica: 'Manter', ctrl: 'Reavaliar' };
 
 /** Último controle do mês (AAAA-MM), se houver. */
 export function controleDoMes(a: AnimalDescarte, mes: string): number | null {

@@ -84,7 +84,7 @@ function Curva({ controles, corte, mini = false }: { controles: Controle[]; cort
   );
 }
 
-/* ---------- bolinhas: onde cada cabra das listas está no balde ---------- */
+/* ---------- distribuição: produção de cada animal das listas no controle de 11/11 ---------- */
 function Distribuicao({ animais }: { animais: AnimalDescarte[] }) {
   const W = 640;
   const H = 220;
@@ -100,10 +100,10 @@ function Distribuicao({ animais }: { animais: AnimalDescarte[] }) {
     .sort((p, q) => Math.round(p.t / BW) - Math.round(q.t / BW) || ord[p.a.lista] - ord[q.a.lista]);
   const pilha = new Map<number, number>();
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Leite de cada cabra das duas listas no controle de 11/11">
+    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Produção de cada animal das duas listas no controle de 11/11">
       <rect x={x(0)} y={6} width={x(2.3) - x(0)} height={H - 36} fill="#f6ebe6" />
       <text x={x(0) + 4} y={18} fontSize={10} fill={VERMELHO}>
-        abaixo do corte
+        abaixo do ponto de corte
       </text>
       <line x1={x(0)} x2={x(XM)} y1={H - 28} y2={H - 28} stroke="#7e7568" />
       {[0, 1, 2, 3, 4].map((v) => (
@@ -114,7 +114,7 @@ function Distribuicao({ animais }: { animais: AnimalDescarte[] }) {
       ))}
       <line x1={x(DESCARTE.mediaControle)} x2={x(DESCARTE.mediaControle)} y1={26} y2={H - 28} stroke="#14100d" strokeDasharray="2 3" opacity={0.6} />
       <text x={x(DESCARTE.mediaControle) + 4} y={34} fontSize={10} fill="#4a423a">
-        média do controle {litros(DESCARTE.mediaControle, 2)} L
+        média do controle {litros(DESCARTE.mediaControle, 2)} L/dia
       </text>
       {pontos.map(({ a, t }) => {
         const b = Math.round(t / BW);
@@ -162,9 +162,9 @@ function Genetica({ rotulo, v, extra }: { rotulo: string; v: number | null; extr
       {v == null ? (
         <span className="text-xs text-ink-2">sem medida</span>
       ) : (
-        <span className={cn('font-mono text-sm font-semibold', v >= ref ? 'text-sage' : 'text-erro')}>{litros(v, 2)} L</span>
+        <span className={cn('font-mono text-sm font-semibold', v >= ref ? 'text-sage' : 'text-erro')}>{litros(v, 2)}</span>
       )}
-      <span className="text-[10px] text-ink-2">{extra}</span>
+      <span className="text-[10px] text-ink-2">{v == null ? extra : `L/dia · ${extra}`}</span>
     </div>
   );
 }
@@ -179,7 +179,7 @@ function Linha({ a }: { a: AnimalDescarte }) {
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-bold text-ink">{nomeCurto(a.nome)}</span>
           <span className="truncate text-xs text-ink-2">
-            {ROTULO_LISTA[a.lista]} · corte {litros(a.corte)} L
+            {ROTULO_LISTA[a.lista]} · ponto de corte {litros(a.corte)} L/dia
           </span>
         </span>
         <span className="order-2 col-span-2 grid grid-cols-3 gap-2 sm:order-none sm:col-span-1">
@@ -200,14 +200,14 @@ function Linha({ a }: { a: AnimalDescarte }) {
           <div className="flex flex-wrap justify-between gap-x-3 text-xs text-ink-2">
             {a.mediaLactacaoAtual != null && (
               <span>
-                média desta lactação <b className="text-ink">{litros(a.mediaLactacaoAtual, 2)} L</b>
+                média da lactação atual <b className="text-ink">{litros(a.mediaLactacaoAtual, 2)} L/dia</b>
               </span>
             )}
             <span>nº {a.numero}</span>
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <span className="t-mono text-ink-2">Lactações encerradas · L/dia</span>
+          <span className="t-mono text-ink-2">Média das lactações encerradas · L/dia</span>
           {a.lactacoes.length ? (
             a.lactacoes.map((l) => (
               <div key={l.inicio} className="grid grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-2 font-mono text-xs">
@@ -230,11 +230,11 @@ function Linha({ a }: { a: AnimalDescarte }) {
           ) : (
             <span className="text-xs text-ink-2">Nenhuma lactação encerrada.</span>
           )}
-          <span className="t-mono mt-1 text-ink-2">Genética</span>
+          <span className="t-mono mt-1 text-ink-2">Ascendência e progênie</span>
           <div className="grid grid-cols-3 gap-1.5">
-            <Genetica rotulo={`Pai ${nomeCurto(a.pai.nome)}`} v={a.pai.mediaFilhas} extra={`${a.pai.filhas} filhas`} />
-            <Genetica rotulo={`Mãe ${nomeCurto(a.mae.nome)}`} v={a.mae.media} extra={`${a.mae.lactacoes} lact.`} />
-            <Genetica rotulo="Filhas dela" v={a.filhas.media} extra={`${a.filhas.n} filhas`} />
+            <Genetica rotulo={`Pai ${nomeCurto(a.pai.nome)}`} v={a.pai.mediaFilhas} extra={`média de ${a.pai.filhas} filhas`} />
+            <Genetica rotulo={`Mãe ${nomeCurto(a.mae.nome)}`} v={a.mae.media} extra={`${a.mae.lactacoes} lactações`} />
+            <Genetica rotulo="Progênie" v={a.filhas.media} extra={`média de ${a.filhas.n} filhas`} />
           </div>
           <p className="mt-1 text-sm text-ink">{a.motivo}</p>
         </div>
@@ -262,26 +262,30 @@ export function DescartePainel() {
   const visiveis = animais.filter((a) => filtro === 'todas' || a.lista === filtro || a.decisao === filtro);
   const filtros: { f: Filtro; r: string; cor?: string }[] = [
     { f: 'todas', r: `Todas (${animais.length})` },
-    { f: 'dela', r: 'Só da Maria Pia', cor: COR.dela },
-    { f: 'minha', r: 'Só do Felipe', cor: COR.minha },
-    { f: 'ambas', r: 'Nas duas', cor: COR.ambas },
-    { f: 'sai', r: `Sai (${conta('sai')})` },
-    { f: 'fica', r: `Fica (${conta('fica')})` },
+    { f: 'dela', r: 'Só na lista da Maria Pia', cor: COR.dela },
+    { f: 'minha', r: 'Só na lista do Felipe', cor: COR.minha },
+    { f: 'ambas', r: 'Nas duas listas', cor: COR.ambas },
+    { f: 'sai', r: `Descarte (${conta('sai')})` },
+    { f: 'fica', r: `Manter (${conta('fica')})` },
   ];
 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <span className="t-mono text-ink-2">Descarte de dezembro · controle até 11/11/2026</span>
-        <h1 className="text-2xl font-bold text-ink">Quem paga a conta é o leite</h1>
+        <span className="t-mono text-ink-2">Capril Sanri · controle leiteiro até 11/11/2026</span>
+        <h1 className="text-2xl font-bold text-ink">Seleção de matrizes para descarte · dezembro/2026</h1>
       </header>
 
       <section className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 text-ink shadow-card">
         <p>
-          O objetivo é subir a média de leite por cabra. Cabra abaixo do corte não pode ficar no rebanho. Cabra de média alta tem que ficar: é ela que dá a
-          eficiência leiteira e segura a conta do capril, mesmo quando tem algum problema de registro, pelagem ou DNA.
+          O critério é elevar a produção média por animal em lactação. Matrizes abaixo do ponto de corte reduzem a eficiência produtiva do rebanho e entram
+          no descarte. Matrizes com média de lactação acima da média do capril são mantidas, mesmo com pendência de registro genealógico, padrão racial ou
+          verificação de parentesco: são elas que sustentam a eficiência leiteira e o resultado econômico da atividade.
         </p>
-        <p>Juntei as duas listas, a da Maria Pia e a minha, e olhei uma por uma com o último controle e as lactações anteriores.</p>
+        <p>
+          Reuni as duas listas, a da Maria Pia e a minha, e avaliei cada animal pelo controle leiteiro atual, pelo histórico de lactações e, na falta de
+          produção própria, pelo desempenho da ascendência.
+        </p>
       </section>
 
       <section className="grid gap-3 sm:grid-cols-3">
@@ -291,25 +295,26 @@ export function DescartePainel() {
             className={cn('flex flex-col gap-1 rounded-card border bg-paper p-4 shadow-card', c.destaque ? 'border-sage ring-1 ring-sage' : 'border-rule')}
           >
             <span className="text-sm font-semibold text-ink">{c.titulo}</span>
-            <span className="text-3xl font-bold text-ink">{litros(c.media, 2)} L</span>
-            <span className="text-xs text-ink-2">média por cabra</span>
+            <span className="text-3xl font-bold text-ink">{litros(c.media, 2)} L/dia</span>
+            <span className="text-xs text-ink-2">média por animal em lactação</span>
             <span className="text-sm text-ink-1">
-              {c.cabras} cabras · {litros(c.litros)} L no dia
+              {c.cabras} matrizes · {litros(c.litros)} L/dia no total
             </span>
           </div>
         ))}
       </section>
       <p className="-mt-3 text-sm text-ink-1">
-        Pelo leite o capril fica com mais cabras, média maior e 17 L a mais por dia do que com a lista da Maria Pia. As sete boas produtoras que estavam na
-        lista dela dão 20 L por dia.
+        Com o descarte por produção, o rebanho mantém cinco matrizes a mais, tem média por animal maior e produz 17,4 L/dia a mais do que com o descarte
+        pela lista da Maria Pia. As sete matrizes de maior produção daquela lista somam 20,0 L/dia.
       </p>
 
       <section className="flex flex-col gap-3 rounded-card border border-rule bg-paper p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-bold text-ink">Onde cada cabra das listas está no balde</h2>
+          <h2 className="text-lg font-bold text-ink">Distribuição da produção no controle de 11/11</h2>
           <Info>
-            Cada bolinha é uma cabra no controle de 11/11, somando as duas ordenhas. A faixa vermelha fica abaixo do corte de 2,3 L; para a 1ª cria o corte é
-            2,0 L. A linha pontilhada é a média do controle de 11/11.
+            Cada ponto é um animal das duas listas, com a produção do controle de 11/11 (soma das duas ordenhas). A faixa vermelha está abaixo do ponto de
+            corte de 2,3 L/dia para multíparas; para primíparas o ponto de corte é 2,0 L/dia. A linha pontilhada é a média de todos os animais controlados
+            em 11/11.
           </Info>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-1">
@@ -324,9 +329,9 @@ export function DescartePainel() {
         <div className="grid gap-2 sm:grid-cols-3">
           {medias.map(({ l, n, m }) => (
             <div key={l} className="flex flex-col rounded-campo bg-paper-1 px-3 py-2" style={{ boxShadow: `inset 3px 0 0 ${COR[l]}` }}>
-              <span className="text-xl font-bold text-ink">{litros(m, 2)} L</span>
+              <span className="text-xl font-bold text-ink">{litros(m, 2)} L/dia</span>
               <span className="text-xs text-ink-2">
-                média em 11/11 das {n} {l === 'ambas' ? 'que estão nas duas listas' : l === 'minha' ? 'só da minha lista' : 'só da lista da Maria Pia'}
+                média em 11/11 dos {n} animais {l === 'ambas' ? 'presentes nas duas listas' : l === 'minha' ? 'só na lista do Felipe' : 'só na lista da Maria Pia'}
               </span>
             </div>
           ))}
@@ -335,10 +340,11 @@ export function DescartePainel() {
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-bold text-ink">Uma a uma</h2>
+          <h2 className="text-lg font-bold text-ink">Avaliação individual</h2>
           <Info>
-            Toque na cabra para abrir a curva de leite, a média de cada lactação encerrada e a genética. Na genética, verde é acima de 2,75 L, a média das
-            lactações do capril. * = lactação sem data de encerramento lançada, média calculada pelos controles.
+            Toque no animal para ver a curva de lactação (nov/2024 a nov/2026), a média de cada lactação encerrada e o desempenho da ascendência e da
+            progênie. Em verde, média acima de 2,75 L/dia, a média das lactações encerradas do capril. * = lactação sem data de encerramento registrada, com
+            média estimada pelos controles.
           </Info>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar">
@@ -360,9 +366,9 @@ export function DescartePainel() {
         </div>
         <div className="overflow-hidden rounded-card border border-rule bg-paper shadow-card">
           <div className="hidden grid-cols-[minmax(0,1fr)_150px_120px_80px] gap-3 border-b border-rule py-2 pl-4 pr-3 text-[11px] uppercase tracking-wide text-ink-2 sm:grid">
-            <span>Cabra</span>
-            <span className="text-right">Controle (L)</span>
-            <span>Curva</span>
+            <span>Animal</span>
+            <span className="text-right">Controle (L/dia)</span>
+            <span>Curva de lactação</span>
             <span className="text-center">Decisão</span>
           </div>
           {visiveis.map((a) => (
@@ -374,7 +380,7 @@ export function DescartePainel() {
       <section className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 text-sm text-ink shadow-card">
         <h2 className="text-lg font-bold">Antes do abate</h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Várias cabras foram cobertas em setembro e outubro e estão com DG a confirmar. O DG vem antes, para não abater cabra prenhe.</li>
+          <li>Parte das matrizes foi coberta em setembro e outubro e está com diagnóstico de gestação pendente. Fazer o diagnóstico antes do abate.</li>
           <li>A Floral aparece duas vezes na lista da Maria Pia. O Zeus já está inativo no sistema.</li>
         </ul>
       </section>

@@ -9,7 +9,7 @@
    "numero": "1421324247",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "1ª cria travada em 1,6–1,8 L. A mãe fez 3,5 L; ela não repetiu a mãe.",
+   "motivo": "Primípara com 1,6 e 1,8 L/dia aos 51 e 84 DEL, abaixo do ponto de corte. A mãe teve média de 3,48 L/dia; o desempenho da filha não acompanhou o da mãe.",
    "corte": 2.0,
    "controles": [
     {
@@ -45,7 +45,7 @@
    "numero": "1421324051",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "453 dias de lactação sem emprenhar e caindo até 1,0 L. Nunca passou de 3,2 L.",
+   "motivo": "Primípara em lactação prolongada (453 DEL) sem nova concepção, com produção em declínio até 1,0 L/dia. Pico de 3,2 L/dia.",
    "corte": 2.0,
    "controles": [
     {
@@ -141,7 +141,7 @@
    "numero": "1421321777",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "Cai a cada lactação: 3,5 → 2,2 → 2,0 L. Esta começou em 2,0 e já está em 1,6.",
+   "motivo": "Produção decrescente entre lactações: 3,46 → 2,15 → 2,04 L/dia. A lactação atual iniciou em 2,0 L/dia e está em 1,6 L/dia aos 83 DEL.",
    "corte": 2.3,
    "controles": [
     {
@@ -251,7 +251,7 @@
    "numero": "1421325010",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "1ª cria parada em 2,0 L nos dois controles, abaixo da média do rebanho, e na enfermaria. O pai tem uma filha medida, com 2,0 L.",
+   "motivo": "Primípara com 2,0 L/dia nos dois controles, no limite do ponto de corte e abaixo da média do controle. Está na enfermaria. A única filha medida do reprodutor teve média de 1,96 L/dia.",
    "corte": 2.0,
    "controles": [
     {
@@ -287,7 +287,7 @@
    "numero": "1421324279",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "2,4–2,6 L estável há quatro controles, acima do corte. A 1ª lactação foi fraca (1,5 L): é a primeira a sair se cair.",
+   "motivo": "Produção estável entre 2,4 e 2,6 L/dia em quatro controles, acima do ponto de corte. A primeira lactação teve média de 1,49 L/dia: prioridade de descarte se houver queda.",
    "corte": 2.3,
    "controles": [
     {
@@ -385,7 +385,7 @@
    "numero": "1421325063",
    "lista": "dela",
    "decisao": "ctrl",
-   "motivo": "Pariu em 20/10 e não entrou no controle de 11/11. A mãe fez 3,0 L e a irmã 3,2. Decido depois do primeiro controle dela.",
+   "motivo": "Pariu em 20/10 e não teve controle leiteiro em 11/11. A mãe teve média de 2,98 L/dia e a irmã materna 3,19 L/dia. Decisão após o primeiro controle.",
    "corte": 2.3,
    "controles": [],
    "mediaLactacaoAtual": null,
@@ -410,7 +410,7 @@
    "numero": "1421324296",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "As duas lactações seguem a mesma curva: começa em 2,8–3,6 e afunda para 1,2–1,6 L.",
+   "motivo": "As duas lactações têm o mesmo padrão: início entre 2,8 e 3,6 L/dia e queda para 1,2–1,6 L/dia, com baixa persistência. Lactação anterior: 2,37 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -498,7 +498,7 @@
    "numero": "1421323225",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Lactações de 3,3 e 3,5 L, com pico de 5,2. Está em 2,8 L com 146 dias.",
+   "motivo": "Lactações de 3,27 e 3,49 L/dia, com pico de 5,2 L/dia. Está em 2,8 L/dia aos 146 DEL.",
    "corte": 2.3,
    "controles": [
     {
@@ -627,7 +627,7 @@
    "numero": "1421325052",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "1ª cria com 2,4 L aos 50 dias, acima do corte de 2,0.",
+   "motivo": "Primípara com 2,4 L/dia aos 50 DEL, acima do ponto de corte de 2,0 L/dia. Reavaliar no próximo controle.",
    "corte": 2.0,
    "controles": [
     {
@@ -658,7 +658,7 @@
    "numero": "1421324184",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "A única lactação deu 2,2 L e terminou em 0,6. Não tem controle depois do parto de julho.",
+   "motivo": "Única lactação com média de 2,24 L/dia, encerrada em 0,6 L/dia. Sem controle leiteiro após o parto de julho.",
    "corte": 2.3,
    "controles": [
     {
@@ -731,7 +731,7 @@
    "numero": "1421325020",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "Nunca pariu e voltou ao cio depois da cobertura de agosto. A mãe fez 1,9 L, abaixo do rebanho.",
+   "motivo": "Nulípara, com retorno ao cio após a cobertura de agosto. A mãe teve média de 1,88 L/dia, abaixo da média do capril.",
    "corte": 2.3,
    "controles": [],
    "mediaLactacaoAtual": null,
@@ -756,7 +756,7 @@
    "numero": "1421323222",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Subindo: 2,4 → 3,2 L. Na lactação passada chegou a 5,2 L. O pai entrega 2,9 L nas filhas.",
+   "motivo": "Produção em ascensão: 2,4 → 3,2 L/dia. Pico de 5,2 L/dia na lactação anterior. O reprodutor tem média de 2,88 L/dia nas filhas.",
    "corte": 2.3,
    "controles": [
     {
@@ -834,7 +834,7 @@
    "numero": "1421322921",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "403 dias de lactação sem parir. Já foi boa (pico de 6,4 L), mas hoje está em 1,6–2,0. A filha dela fez 3,9 L: a genética fica na filha.",
+   "motivo": "Lactação prolongada (403 DEL) sem novo parto, hoje em 1,6–2,0 L/dia. Já teve pico de 6,4 L/dia, e a filha tem média de 3,89 L/dia: o mérito genético se mantém na progênie.",
    "corte": 2.3,
    "controles": [
     {
@@ -968,7 +968,7 @@
    "numero": "1421325163",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Ainda não pariu. O pai entrega 2,9 L nas filhas e a mãe fez 3,5 L: genética acima do rebanho. Espero o DG da cobertura de 01/10.",
+   "motivo": "Nulípara. O reprodutor tem média de 2,88 L/dia nas filhas e a mãe teve 3,52 L/dia: mérito genético acima da média do capril. Aguardar o diagnóstico de gestação da cobertura de 01/10.",
    "corte": 2.3,
    "controles": [],
    "mediaLactacaoAtual": null,
@@ -993,7 +993,7 @@
    "numero": "1421324055",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "Nunca passou de 2,8 L em duas lactações. A anterior deu 2,05 L.",
+   "motivo": "Pico de 2,8 L/dia nas duas lactações. A anterior teve média de 2,05 L/dia, abaixo do ponto de corte.",
    "corte": 2.3,
    "controles": [
     {
@@ -1091,7 +1091,7 @@
    "numero": "1421324088",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "A lactação anterior deu 3,3 L, acima do rebanho. Caiu para 1,6 só em novembro: é a única queda.",
+   "motivo": "Lactação anterior com média de 3,26 L/dia, acima da média do capril. Queda para 1,6 L/dia apenas no controle de novembro.",
    "corte": 2.3,
    "controles": [
     {
@@ -1189,7 +1189,7 @@
    "numero": "1421323209",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "Teve uma lactação boa (3,6 L), mas esta começou em 2,4 e caiu para 1,2–1,6 com 100 dias. A outra lactação foi de 2,1 L.",
+   "motivo": "Lactações de 2,14 e 3,64 L/dia. A atual iniciou em 2,4 L/dia e caiu para 1,2–1,6 L/dia aos 104 DEL.",
    "corte": 2.3,
    "controles": [
     {
@@ -1303,7 +1303,7 @@
    "numero": "1421325047",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "1ª cria com 1,6 L em seis dos oito controles. Nunca passou de 2,0.",
+   "motivo": "Primípara com 1,6 L/dia em seis dos oito controles; nenhum controle acima de 2,0 L/dia.",
    "corte": 2.0,
    "controles": [
     {
@@ -1369,7 +1369,7 @@
    "numero": "1421325065",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "0,3 L com 38 dias de parida. Não há curva para esperar.",
+   "motivo": "Primípara com 0,3 L/dia aos 38 DEL. Produção incompatível com a fase da lactação.",
    "corte": 2.0,
    "controles": [
     {
@@ -1400,7 +1400,7 @@
    "numero": "1421319247",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "7 anos. As duas últimas lactações caíram de 3,2 para 2,1 L e agora 0,6–1,2 L. Saiu dos controles de outubro e novembro.",
+   "motivo": "Sete anos de idade. Média das lactações em queda (3,18 → 2,11 L/dia) e lactação atual entre 0,6 e 1,2 L/dia. Sem controle em outubro e novembro.",
    "corte": 2.3,
    "controles": [
     {
@@ -1527,7 +1527,7 @@
    "numero": "1421321570",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Média de 3,4 L em quatro lactações, com uma de 4,1. Esta está menor (2,0–2,4), mas a média da lactação ainda passa de 3,0.",
+   "motivo": "Média de 3,39 L/dia em quatro lactações, com uma de 4,10 L/dia. A atual está entre 2,0 e 2,4 L/dia, com média acima de 3,0 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -1668,7 +1668,7 @@
    "numero": "1421320287",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "4,0 L com 16 dias de parida. Já fez lactações de 4,3 e 4,1 L. É das cabras que puxam a média para cima.",
+   "motivo": "4,0 L/dia aos 16 DEL, com lactações anteriores de 4,34 e 4,07 L/dia. Está entre as matrizes de maior produção do rebanho.",
    "corte": 2.3,
    "controles": [
     {
@@ -1771,7 +1771,7 @@
    "numero": "1421325013A",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "1ª cria com pico de 4,4 L e média acima de 3,0 nesta lactação. A queda veio aos 212 dias, que é o fim normal da curva.",
+   "motivo": "Primípara com pico de 4,4 L/dia e média da lactação acima de 3,0 L/dia. A queda para 1,7 L/dia aos 212 DEL corresponde à fase final da curva.",
    "corte": 2.0,
    "controles": [
     {
@@ -1832,7 +1832,7 @@
    "numero": "1421324122",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "A lactação anterior deu 3,2 L. Ficou 0,1 L abaixo do corte em novembro, depois de 3,6 em setembro.",
+   "motivo": "Lactação anterior com média de 3,24 L/dia. Ficou 0,1 L/dia abaixo do ponto de corte em novembro, após 3,6 L/dia em setembro.",
    "corte": 2.3,
    "controles": [
     {
@@ -1935,7 +1935,7 @@
    "numero": "1421323271",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Oscila entre 2,0 e 2,8, com pico de 4,8 L nesta lactação. A anterior deu 2,8 L.",
+   "motivo": "Oscilação entre 2,0 e 2,8 L/dia, com pico de 4,8 L/dia nesta lactação. Lactação anterior: 2,81 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -2038,7 +2038,7 @@
    "numero": "1421320449",
    "lista": "dela",
    "decisao": "fica",
-   "motivo": "Lactações de 3,7 e 3,8 L. Esta começou em 4,8 e está em 2,8 com 103 dias. A filha fez 3,0 L.",
+   "motivo": "Lactações de 3,73 e 3,76 L/dia. A atual iniciou em 4,8 L/dia e está em 2,8 L/dia aos 103 DEL. A filha tem média de 2,97 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -2168,7 +2168,7 @@
    "numero": "1421323419",
    "lista": "ambas",
    "decisao": "sai",
-   "motivo": "Lactações de 2,3 e 2,4 L e agora 1,6–1,7. O pai entrega 3,0 L nas filhas; ela não acompanhou.",
+   "motivo": "Lactações de 2,26 e 2,42 L/dia; a atual está em 1,6–1,7 L/dia. O reprodutor tem média de 3,01 L/dia nas filhas, acima do desempenho dela.",
    "corte": 2.3,
    "controles": [
     {
@@ -2267,7 +2267,7 @@
    "numero": "1421326061",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "Macho. A mãe é a ESPINHEIRA (2,2 L): pela mãe, não sobe a média.",
+   "motivo": "Macho. A mãe (ESPINHEIRA) teve média de 2,24 L/dia, abaixo da média do capril.",
    "corte": 2.3,
    "controles": [],
    "mediaLactacaoAtual": null,
@@ -2292,7 +2292,7 @@
    "numero": "1421324220",
    "lista": "dela",
    "decisao": "sai",
-   "motivo": "Reprodutor ainda sem filha em lactação. O pai entrega 2,6 L nas filhas, abaixo do rebanho.",
+   "motivo": "Reprodutor sem filhas em lactação. O pai tem média de 2,63 L/dia nas filhas, abaixo da média do capril.",
    "corte": 2.3,
    "controles": [],
    "mediaLactacaoAtual": null,
@@ -2317,7 +2317,7 @@
    "numero": "1421324082",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "A 1ª lactação deu 2,3 L e terminou em 0,6. Esta já está em 1,6 L em dois controles seguidos.",
+   "motivo": "Primeira lactação com média de 2,34 L/dia, encerrada em 0,6 L/dia. A atual está em 1,6 L/dia em dois controles consecutivos.",
    "corte": 2.0,
    "controles": [
     {
@@ -2420,7 +2420,7 @@
    "numero": "1421323343",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "Lactações de 2,6 e 2,8 L e esta caiu de 4,7 para 1,2–1,6. A filha BETA fez 1,5 L na 1ª lactação.",
+   "motivo": "Lactações de 2,57 e 2,79 L/dia. A atual caiu de 4,7 para 1,2–1,6 L/dia. A filha BETA teve média de 1,49 L/dia na primeira lactação.",
    "corte": 2.3,
    "controles": [
     {
@@ -2544,7 +2544,7 @@
    "numero": "1421321692",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "0,6 L em quatro dos últimos seis controles. Vazia no DG de julho.",
+   "motivo": "0,6 L/dia em quatro dos seis últimos controles. Vazia no diagnóstico de gestação de 29/07.",
    "corte": 2.3,
    "controles": [
     {
@@ -2679,7 +2679,7 @@
    "numero": "1421319240",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "Vem caindo a cada lactação: 4,8 L em 2023, 2,9 em 2024 e agora 2,4 → 2,0 → 1,6. Tem 7 anos: não dá para pagar para ver mais uma lactação.",
+   "motivo": "Média decrescente entre lactações: 4,80 L/dia (2023), 2,88 L/dia (2024) e a atual em 2,4 → 2,0 → 1,6 L/dia. Sete anos de idade. A tendência não justifica manter a matriz por mais uma lactação.",
    "corte": 2.3,
    "controles": [
     {
@@ -2804,7 +2804,7 @@
    "numero": "1421323224",
    "lista": "minha",
    "decisao": "fica",
-   "motivo": "O 1,4 L de outubro teve só uma ordenha. As duas lactações anteriores deram 3,2 e 3,1 L.",
+   "motivo": "O controle de outubro (1,4 L/dia) registrou só a primeira ordenha. Lactações anteriores de 3,21 e 3,10 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -2928,7 +2928,7 @@
    "numero": "1421324061",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "Pico de 3,6 L e queda rápida: 2,4 → 1,8 → 2,1 L com 115 dias. A irmã por parte de mãe fez 1,4 L.",
+   "motivo": "Pico de 3,6 L/dia e baixa persistência: 2,4 → 1,8 → 2,1 L/dia aos 115 DEL. A irmã materna teve média de 1,39 L/dia.",
    "corte": 2.3,
    "controles": [
     {
@@ -3016,7 +3016,7 @@
    "numero": "1421324234",
    "lista": "minha",
    "decisao": "sai",
-   "motivo": "A lactação anterior deu 1,45 L. Esta nunca passou de 2,0 e está em 1,6.",
+   "motivo": "Lactação anterior com média de 1,45 L/dia. A atual não passou de 2,0 L/dia e está em 1,6 L/dia aos 147 DEL.",
    "corte": 2.3,
    "controles": [
     {
