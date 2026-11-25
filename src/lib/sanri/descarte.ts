@@ -5,7 +5,8 @@ import dados from './descarte-dezembro-2026.json';
  *
  * Retrato fixo, gerado em 24/11/2026 a partir do banco do app (controle
  * leiteiro até 11/11/2026, lactações encerradas, pai e mãe). Junta as duas
- * seleções: a Seleção Maria Pia (animais para descarte, da proprietária) e a
+ * seleções: a Seleção Maria Pia (tabela da proprietária de 24/11, com destino
+ * — descarte ou venda — e motivo de cada animal) e a
  * Seleção Seabra (descarte por produção de 16/11). A decisão e o motivo de
  * cada animal são da Seabra.
  */
@@ -28,6 +29,8 @@ export type AnimalDescarte = {
   pai: { nome: string | null; mediaFilhas: number | null; filhas: number };
   mae: { nome: string | null; media: number | null; lactacoes: number };
   filhas: { media: number | null; n: number };
+  /** Destino e motivo informados pela proprietária (tabela de 24/11/2026); null se o animal não está na Seleção Maria Pia. */
+  dela: { destino: 'descarte' | 'venda'; motivo: string | null } | null;
 };
 
 export type Descarte = {
@@ -47,16 +50,16 @@ export const DESCARTE = dados as Descarte;
  */
 export const CENARIOS = [
   { titulo: 'Situação atual', rotulo: 'média por animal em lactação', cabras: 109, media: 2.61, litros: 283.9, ordem: 2.04, primiparas: 38, destaque: false },
-  { titulo: 'Após o descarte pela Seleção Maria Pia', rotulo: 'média estimada por animal em lactação', cabras: 87, media: 2.75, litros: 239.6, ordem: 1.95, primiparas: 39, destaque: false },
-  { titulo: 'Após o descarte pela Seleção Seabra', rotulo: 'média estimada por animal em lactação', cabras: 92, media: 2.79, litros: 257.0, ordem: 1.99, primiparas: 39, destaque: true },
+  { titulo: 'Após a saída pela Seleção Maria Pia', rotulo: 'média estimada por animal em lactação', cabras: 82, media: 2.75, litros: 225.7, ordem: 1.91, primiparas: 41, destaque: false },
+  { titulo: 'Após a saída pela Seleção Seabra', rotulo: 'média estimada por animal em lactação', cabras: 89, media: 2.81, litros: 250.2, ordem: 1.97, primiparas: 40, destaque: true },
 ] as const;
 
-/** Produção média em 11/11 das 92 matrizes mantidas pela Seleção Seabra, por ordem de parto. */
+/** Produção média em 11/11 das 89 matrizes mantidas pela Seleção Seabra, por ordem de parto. */
 export const MEDIA_POR_ORDEM = [
   { ordem: '1', matrizes: 36, media: 2.65 },
-  { ordem: '2', matrizes: 35, media: 2.71 },
+  { ordem: '2', matrizes: 33, media: 2.74 },
   { ordem: '3', matrizes: 11, media: 2.86 },
-  { ordem: '4 ou mais', matrizes: 10, media: 3.55 },
+  { ordem: '4 ou mais', matrizes: 9, media: 3.68 },
 ] as const;
 
 export const ROTULO_LISTA: Record<Lista, string> = {
@@ -65,7 +68,7 @@ export const ROTULO_LISTA: Record<Lista, string> = {
   ambas: 'Nas duas seleções',
 };
 
-export const ROTULO_DECISAO: Record<Decisao, string> = { sai: 'Descarte', fica: 'Manter', ctrl: 'Reavaliar' };
+export const ROTULO_DECISAO: Record<Decisao, string> = { sai: 'Saída', fica: 'Manter', ctrl: 'Reavaliar' };
 
 /** Último controle do mês (AAAA-MM), se houver. */
 export function controleDoMes(a: AnimalDescarte, mes: string): number | null {

@@ -180,7 +180,7 @@ function Linha({ a }: { a: AnimalDescarte }) {
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-bold text-ink">{nomeCurto(a.nome)}</span>
           <span className="truncate text-xs text-ink-2">
-            {ROTULO_LISTA[a.lista]} · ponto de corte {litros(a.corte)} L/dia
+            {a.dela ? `Maria Pia: ${a.dela.destino}${a.dela.motivo ? ` · ${a.dela.motivo}` : ''}` : ROTULO_LISTA[a.lista]}
           </span>
         </span>
         <span className="order-2 col-span-2 grid grid-cols-3 gap-2 sm:order-none sm:col-span-1">
@@ -237,7 +237,17 @@ function Linha({ a }: { a: AnimalDescarte }) {
             <Genetica rotulo={`Mãe ${nomeCurto(a.mae.nome)}`} v={a.mae.media} extra={`${a.mae.lactacoes} lactações`} />
             <Genetica rotulo="Progênie" v={a.filhas.media} extra={`média de ${a.filhas.n} filhas`} />
           </div>
-          <p className="mt-1 text-sm text-ink">{a.motivo}</p>
+          {a.dela && (
+            <p className="mt-1 rounded-campo px-2 py-1.5 text-sm text-ink" style={{ boxShadow: `inset 3px 0 0 ${COR.dela}`, background: '#fbf3ea' }}>
+              <span className="t-mono block text-ink-2">Seleção Maria Pia</span>
+              {a.dela.destino === 'venda' ? 'Venda' : 'Descarte'}
+              {a.dela.motivo ? ` · ${a.dela.motivo}` : ' · motivo não informado'}
+            </p>
+          )}
+          <p className="text-sm text-ink">
+            <span className="t-mono block text-ink-2">Avaliação Seabra · ponto de corte {litros(a.corte)} L/dia</span>
+            {a.motivo}
+          </p>
         </div>
       </div>
     </details>
@@ -266,8 +276,9 @@ export function DescartePainel() {
     { f: 'dela', r: 'Só na Seleção Maria Pia', cor: COR.dela },
     { f: 'minha', r: 'Só na Seleção Seabra', cor: COR.minha },
     { f: 'ambas', r: 'Nas duas seleções', cor: COR.ambas },
-    { f: 'sai', r: `Descarte (${conta('sai')})` },
+    { f: 'sai', r: `Saída (${conta('sai')})` },
     { f: 'fica', r: `Manter (${conta('fica')})` },
+    { f: 'ctrl', r: `Reavaliar (${conta('ctrl')})` },
   ];
 
   return (
@@ -284,8 +295,13 @@ export function DescartePainel() {
           está; os que constam nas duas aparecem em roxo.
         </p>
         <p>
+          A Seleção Maria Pia indica, para cada animal, o destino (descarte ou venda) e o motivo: sanitário, de conformação, de desenvolvimento,
+          reprodutivo ou de produção. Motivos sanitários e de conformação do úbere e dos membros prevalecem sobre a produção: esses animais saem mesmo
+          quando produzem bem.
+        </p>
+        <p>
           O critério da Seleção Seabra é elevar a produção média por animal em lactação. Matrizes abaixo do ponto de corte reduzem a eficiência produtiva do
-          rebanho e são indicadas para descarte. Matrizes com média de lactação acima da média do capril são mantidas, mesmo com pendência de registro
+          rebanho e são indicadas para saída. Matrizes com média de lactação acima da média do capril são mantidas, mesmo com pendência de registro
           genealógico, padrão racial ou verificação de parentesco, porque sustentam a eficiência leiteira e o resultado econômico da atividade.
         </p>
         <p>
@@ -314,13 +330,13 @@ export function DescartePainel() {
       </section>
       <section className="-mt-3 flex flex-col gap-3 rounded-card border border-rule bg-paper p-4 text-sm text-ink shadow-card">
         <p>
-          As médias estimadas usam o controle leiteiro de 11/11, retirando os animais indicados em cada seleção. Com a Seleção Seabra, o rebanho mantém cinco
-          matrizes a mais, tem média por animal maior e produz 17,4 L/dia a mais do que com a Seleção Maria Pia. As sete matrizes de maior produção
-          indicadas na Seleção Maria Pia somam 20,0 L/dia.
+          As médias estimadas usam o controle leiteiro de 11/11, retirando os animais indicados para descarte ou venda em cada seleção. Com a Seleção
+          Seabra, o rebanho mantém sete matrizes a mais, tem média por animal maior e produz 24,5 L/dia a mais do que com a Seleção Maria Pia. As 11
+          matrizes em lactação da Seleção Maria Pia que a Seabra mantém ou reavalia somam 31,4 L/dia; dez delas produziram 2,2 L/dia ou mais em 11/11.
         </p>
         <p>
-          O rebanho em lactação é jovem: ordem de parto média de 2,0 e 39% de primíparas. Nas 92 matrizes mantidas pela Seleção Seabra, a produção sobe com
-          a ordem de parto, e a média estimada de 2,79 L/dia é compatível com essa estrutura de rebanho:
+          O rebanho em lactação é jovem: ordem de parto média de 2,0 e 38% de primíparas. Nas 89 matrizes mantidas pela Seleção Seabra, a produção sobe com
+          a ordem de parto, e a média estimada de 2,81 L/dia é compatível com essa estrutura de rebanho:
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {MEDIA_POR_ORDEM.map((o) => (
@@ -405,8 +421,17 @@ export function DescartePainel() {
       <section className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 text-sm text-ink shadow-card">
         <h2 className="text-lg font-bold">Antes do descarte</h2>
         <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Oito animais têm sinais compatíveis com artrite-encefalite caprina (CAE): joelho inchado (Beta, Columéia, Filosofia, Lilica), úbere endurecido
+            (Trofa) e CAE aparente (Vespa, Bica, Alga). Indico sorologia (IDGA ou ELISA) de todo o rebanho. Animal positivo com sinal clínico vai para
+            descarte, não para venda: a venda leva a doença ao rebanho comprador.
+          </li>
+          <li>Cera e Vanda (enfermaria) e Angra (não se levanta): a decisão depende do diagnóstico clínico.</li>
           <li>Parte das matrizes foi coberta em setembro e outubro e está com diagnóstico de gestação pendente. Fazer o diagnóstico antes do descarte.</li>
-          <li>A Floral aparece duas vezes na Seleção Maria Pia. O Zeus já está inativo no sistema.</li>
+          <li>
+            Para a estação de 2027, fazer a seleção antes da formação dos lotes de monta, para não cobrir matrizes já indicadas para saída. Zeus e Hércules
+            já estão inativos no sistema.
+          </li>
         </ul>
       </section>
     </div>
