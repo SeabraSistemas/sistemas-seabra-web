@@ -282,7 +282,7 @@ export function DescartePainel() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div lang="pt-BR" className="flex flex-col gap-6 [&_li]:text-justify [&_li]:hyphens-auto [&_p]:text-justify [&_p]:hyphens-auto">
       <header className="flex flex-col gap-1">
         <span className="t-mono text-ink-2">Capril Sanri · controle leiteiro até 11/11/2026</span>
         <h1 className="text-2xl font-bold text-ink">Seleção de matrizes para descarte · dezembro/2026</h1>
