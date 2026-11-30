@@ -1,0 +1,73 @@
+import { emMonitoramento } from '@/lib/olx/funil';
+import { escolherTemplate, renderizar } from '@/lib/olx/mensagem';
+import { podeEnviar } from '@/lib/olx/ritmo';
+import type { Config, EstadoRobo, Lead } from '@/lib/olx/tipos';
+
+/**
+ * O que a extensão do Chrome deve fazer AGORA. Toda a decisão (ritmo, tetos, janela de horário, o que está
+ * vencido) fica aqui no servidor; a extensão só executa a tarefa na aba e devolve o resultado.
+ */
+export type Tarefa =
+  | { tipo: 'nada'; motivo: string; proximaEmSeg: number }
+  | { tipo: 'buscar'; buscaId: string; nome: string; urls: string[] }
+  | { tipo: 'enviar'; leadId: string; titulo: string; chatUrl: string; anuncioUrl: string; texto: string; simular: boolean; exigirParticular: boolean }
+  | { tipo: 'monitorar'; alvos: { leadId: string; titulo: string; mensagem: string | null; chatUrl: string }[] };
+
+const MIN = 60_000;
+
+function paginaN(url: string, n: number): string {
+  if (n === 1) return url;
+  const u = new URL(url);
+  u.searchParams.set('o', String(n));
+  return u.toString();
+}
+
+export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, agora: number, sorteio: () => number = Math.random): Tarefa {
+  if (cfg.pausado) return { tipo: 'nada', motivo: 'pausado no painel', proximaEmSeg: 60 };
+  if (agora < estado.pausadoAte) return { tipo: 'nada', motivo: 'pausa automática depois de bloqueio/verificação da OLX', proximaEmSeg: 300 };
+
+  // 1) Envio (ou ensaio, no modo simulado): o que mais importa, e o que mais é limitado pelo ritmo.
+  const fila = leads.filter((l) => l.status === 'fila').sort((a, b) => a.encontradoEm - b.encontradoEm);
+  let motivoSemEnvio: string | null = null;
+  if (fila.length > 0) {
+    const d = podeEnviar(agora, cfg.ritmo, estado.envios, estado.proximoEnvioApos);
+    if (d.ok) {
+      const lead = fila[0];
+      const busca = cfg.buscas.find((b) => b.id === lead.buscaId);
+      const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
+      if (tpl) {
+        return {
+          tipo: 'enviar',
+          leadId: lead.id,
+          titulo: lead.titulo,
+          chatUrl: `https://chat.olx.com.br/?list-id=${lead.id}`,
+          anuncioUrl: lead.url,
+          // {cidade} é só a cidade: o card traz "Joinville, Centro" e o bairro na mensagem soa robótico.
+          texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco }, sorteio),
+          simular: cfg.modoSimulado,
+          exigirParticular: busca?.regras.apenasParticular === true,
+        };
+      }
+      motivoSemEnvio = 'sem mensagem configurada';
+    } else motivoSemEnvio = d.motivo;
+  }
+
+  // 2) Olhar o chat dos enviados de verdade, de tempos em tempos.
+  const alvos = emMonitoramento(leads).filter((l) => l.real);
+  if (alvos.length > 0 && agora - estado.ultimoMonitorEm >= cfg.monitoramento.verificarACadaMin * MIN) {
+    return { tipo: 'monitorar', alvos: alvos.map((l) => ({ leadId: l.id, titulo: l.titulo, mensagem: l.mensagem, chatUrl: `https://chat.olx.com.br/?list-id=${l.id}` })) };
+  }
+
+  // 3) Reler a busca mais atrasada.
+  const vencidas = cfg.buscas
+    .filter((b) => b.ativa)
+    .map((b) => ({ b, ultima: estado.ultimaBuscaEm[b.id] ?? 0 }))
+    .filter((x) => agora - x.ultima >= cfg.monitoramento.buscarACadaMin * MIN)
+    .sort((a, b) => a.ultima - b.ultima);
+  if (vencidas.length > 0) {
+    const { b } = vencidas[0];
+    return { tipo: 'buscar', buscaId: b.id, nome: b.nome, urls: Array.from({ length: b.maxPaginas }, (_, i) => paginaN(b.url, i + 1)) };
+  }
+
+  return { tipo: 'nada', motivo: motivoSemEnvio ?? (fila.length === 0 ? 'nada a fazer' : 'aguardando'), proximaEmSeg: 60 };
+}

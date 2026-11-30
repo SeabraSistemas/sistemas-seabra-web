@@ -1,0 +1,113 @@
+/**
+ * Leitura dos textos de um card de anúncio da OLX. Funções puras: o robô tira o texto da página e
+ * passa para cá, assim dá para testar sem abrir navegador.
+ */
+
+/** "R$ 275.900" → 275900. null quando não há número ("Preço a combinar"). */
+export function parsePreco(texto: string | null | undefined): number | null {
+  if (!texto) return null;
+  const m = texto.replace(/\s/g, '').match(/R\$([\d.]+)(?:,(\d{1,2}))?/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** "53.000 km" → 53000. */
+export function parseKm(texto: string | null | undefined): number | null {
+  if (!texto) return null;
+  const m = texto.toLowerCase().match(/([\d.]+)\s*km/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Último número que parece ano no título ("Hilux SRX 2.8 TDI 2024" → 2024). */
+export function extrairAno(titulo: string): number | null {
+  const todos = [...titulo.matchAll(/(?<![\d.,])((?:19[89]\d)|(?:20[0-4]\d))(?![\d.,])/g)];
+  if (todos.length === 0) return null;
+  return Number(todos[todos.length - 1][1]);
+}
+
+/** O número do anúncio é o que fecha o endereço: ...-2024-1533482966. */
+export function idAnuncio(url: string): string | null {
+  const m = url.match(/-(\d{6,})(?:[/?#]|$)/);
+  return m ? m[1] : null;
+}
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const BRT_MS = 3 * 3_600_000; // Brasília = UTC-3, sem horário de verão desde 2019
+
+/** "Hoje, 13:48" / "Ontem, 13:48" / "27 nov, 13:48" → instante em ms. null se não reconhecer. */
+export function parseDataAnuncio(texto: string | null | undefined, agora: number): number | null {
+  if (!texto) return null;
+  const t = texto.trim().toLowerCase();
+  const hora = t.match(/(\d{1,2}):(\d{2})/);
+  if (!hora) return null;
+  const h = Number(hora[1]);
+  const min = Number(hora[2]);
+  const local = new Date(agora - BRT_MS); // campos UTC deste objeto = relógio de Brasília
+  let ano = local.getUTCFullYear();
+  let mes = local.getUTCMonth();
+  let dia = local.getUTCDate();
+
+  if (t.startsWith('hoje')) {
+    // mantém
+  } else if (t.startsWith('ontem')) {
+    const d = new Date(Date.UTC(ano, mes, dia - 1));
+    ano = d.getUTCFullYear();
+    mes = d.getUTCMonth();
+    dia = d.getUTCDate();
+  } else {
+    const m = t.match(/(\d{1,2})\s+([a-zç]{3})/);
+    if (!m) return null;
+    const i = MESES.indexOf(m[2]);
+    if (i < 0) return null;
+    dia = Number(m[1]);
+    mes = i;
+  }
+  let ms = Date.UTC(ano, mes, dia, h, min) + BRT_MS;
+  if (ms > agora + 86_400_000) ms = Date.UTC(ano - 1, mes, dia, h, min) + BRT_MS; // "30 dez" lido em janeiro
+  return ms;
+}
+
+/** Tira o texto "Enviar mensagem", "Patrocinado" etc. do aria-label do detalhe; só números interessam aqui. */
+export function normalizarTitulo(t: string): string {
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+const LINHA_DATA = /^(hoje|ontem|\d{1,2}\s+[a-zç]{3}),?\s+\d{1,2}:\d{2}$/i;
+/** Linhas do card que não são cidade: botões, selos e marcações da OLX. */
+const NAO_CIDADE = /^(enviar mensagem|chat|online|aceita trocas?|slide \d+|patrocinado|destaque|adicionar aos favoritos|hist[óo]rico veicular|garantia.*|loja verificada|novo|usado|seminovo)$/i;
+
+/**
+ * Um card da busca, a partir do endereço e do texto visível ("innerText") do cartão. Devolve null se
+ * não der para identificar o anúncio. Formatos lidos ao vivo:
+ *   29/11/2026: título / "53.000 km" / cor / "R$ 275.900" / cidade, bairro / "Ontem, 13:48" / "Enviar mensagem" / … / "Patrocinado"
+ *   30/11/2026: título / km / cor / "Aceita trocas" / "R$ 131.990" (antigo) / "R$ 129.990" (atual) / "Online" / cidade / data / "Chat" / …
+ * Com preço baixado aparecem dois valores: vale o ÚLTIMO, que é o atual.
+ */
+export function parseCard(url: string, texto: string, agora: number): import('@/lib/olx/tipos').Anuncio | null {
+  const id = idAnuncio(url);
+  const linhas = texto.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!id || linhas.length === 0) return null;
+  const titulo = normalizarTitulo(linhas[0]);
+  const ePreco = (l: string) => /^R\$\s*[\d.]/.test(l);
+  let iPreco = linhas.findIndex(ePreco);
+  while (iPreco >= 0 && iPreco + 1 < linhas.length && ePreco(linhas[iPreco + 1])) iPreco++;
+  const resto = iPreco >= 0 ? linhas.slice(iPreco + 1) : linhas.slice(1);
+  const cidade = resto.find((l) => !LINHA_DATA.test(l) && !NAO_CIDADE.test(l) && !/^R\$/.test(l) && parseKm(l) == null) ?? '';
+  const data = linhas.find((l) => LINHA_DATA.test(l)) ?? null;
+  const km = linhas.map(parseKm).find((n) => n != null) ?? null;
+  return {
+    id,
+    url,
+    titulo,
+    preco: iPreco >= 0 ? parsePreco(linhas[iPreco]) : null,
+    km,
+    ano: extrairAno(titulo),
+    cidade,
+    patrocinado: linhas.some((l) => /^patrocinado$/i.test(l)),
+    publicadoEm: parseDataAnuncio(data, agora),
+    vendedor: null,
+  };
+}

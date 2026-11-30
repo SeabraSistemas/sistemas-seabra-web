@@ -1,0 +1,198 @@
+/**
+ * Tipos do serviço /olx (painel do cliente, área do administrador e extensão do Chrome). Só tipos e a
+ * configuração padrão, sem import de runtime.
+ */
+
+export type Vendedor = 'particular' | 'profissional' | null;
+
+/** O que o robô lê de um card da busca. */
+export interface Anuncio {
+  id: string;
+  url: string;
+  titulo: string;
+  preco: number | null;
+  km: number | null;
+  ano: number | null;
+  cidade: string;
+  patrocinado: boolean;
+  /** Quando foi publicado (ms), lido de "Hoje, 13:48" / "27 nov, 13:48". null se não deu para ler. */
+  publicadoEm: number | null;
+  vendedor: Vendedor;
+}
+
+/** Exigências do anúncio para a mensagem ser enviada. null/vazio = sem exigência. */
+export interface Regras {
+  precoMin: number | null;
+  precoMax: number | null;
+  anoMin: number | null;
+  anoMax: number | null;
+  kmMax: number | null;
+  /** Todas precisam aparecer no título. */
+  palavrasObrigatorias: string[];
+  /** Qualquer uma no título descarta o anúncio. */
+  palavrasProibidas: string[];
+  ignorarPatrocinados: boolean;
+  /** Só anúncios publicados há no máximo N dias. */
+  idadeMaxDias: number | null;
+  apenasParticular: boolean;
+  /** Só anúncios destas cidades (o começo da linha "Cidade, Bairro" do card). Vazio = qualquer uma. */
+  cidades: string[];
+}
+
+export type CategoriaOlx = 'carros' | 'motos' | 'caminhoes';
+
+/** Busca montada pelos campos do painel; o endereço da OLX sai daqui (ver busca-url.ts). */
+export interface FiltrosBusca {
+  categoria: CategoriaOlx;
+  /** Sigla do estado (sc, pr…) ou null para o Brasil inteiro. */
+  uf: string | null;
+  /** Marca, modelo ou o que se digitaria na caixa de busca da OLX ("hilux", "civic 2018"). */
+  termo: string;
+}
+
+export interface Busca {
+  id: string;
+  nome: string;
+  ativa: boolean;
+  /** Preenchido quando a busca foi montada pelos campos; null quando o endereço foi colado. */
+  montada: FiltrosBusca | null;
+  /** Endereço da busca na OLX (gerado a partir de `montada` ou colado pelo cliente). */
+  url: string;
+  maxPaginas: number;
+  regras: Regras;
+  /** Se vazio, usa as mensagens padrão. */
+  mensagens: string[];
+}
+
+export interface Ritmo {
+  /** Hora local (Brasília) em que o robô pode começar / parar de enviar. */
+  horaInicio: number;
+  horaFim: number;
+  /** 0 = domingo … 6 = sábado. */
+  diasSemana: number[];
+  maxPorDia: number;
+  maxPorHora: number;
+  intervaloMinSeg: number;
+  intervaloMaxSeg: number;
+}
+
+export interface Config {
+  versao: 1;
+  /** Chave geral: com true o robô não envia nada e só observa. */
+  pausado: boolean;
+  /** Com true o robô faz tudo, menos apertar "enviar": só registra o que enviaria. Começa ligado. */
+  modoSimulado: boolean;
+  buscas: Busca[];
+  mensagensPadrao: string[];
+  ritmo: Ritmo;
+  monitoramento: {
+    /** Depois de tantos dias sem resposta, o anúncio vira "descartado" e deixa de ser olhado. */
+    diasMonitorar: number;
+    verificarACadaMin: number;
+    /** De quanto em quanto tempo cada busca é relida. */
+    buscarACadaMin: number;
+  };
+}
+
+export type StatusLead = 'fila' | 'enviado' | 'respondeu' | 'descartado' | 'ignorado' | 'erro';
+
+export interface Lead {
+  id: string;
+  url: string;
+  titulo: string;
+  preco: number | null;
+  cidade: string;
+  buscaId: string;
+  status: StatusLead;
+  /** Por que foi ignorado/descartado/deu erro. */
+  motivo: string | null;
+  encontradoEm: number;
+  enviadoEm: number | null;
+  respondeuEm: number | null;
+  ultimaVerificacaoEm: number | null;
+  mensagem: string | null;
+  tentativas: number;
+  /** Enviado de verdade (false = só simulado). */
+  real: boolean;
+}
+
+export type SessaoOlx = 'ok' | 'expirada' | 'verificacao' | 'desconhecida';
+
+/** Escrito pela extensão (via rotas /olx/api/ext); o painel só lê. */
+export interface EstadoRobo {
+  ultimaExecucao: number | null;
+  ultimaAcao: string | null;
+  sessao: SessaoOlx;
+  ultimoErro: string | null;
+  /** Instantes (ms) dos envios reais, para o teto por dia/hora. */
+  envios: number[];
+  /** O robô só envia depois deste instante (intervalo aleatório entre envios). */
+  proximoEnvioApos: number;
+  /** Última leitura de cada busca (por id) e do chat. */
+  ultimaBuscaEm: Record<string, number>;
+  ultimoMonitorEm: number;
+  /** Pausa automática (ms) depois de bloqueio ou pedido de verificação da OLX. */
+  pausadoAte: number;
+  /** Última vez que a extensão falou com o painel. */
+  extensaoVistaEm: number | null;
+  /** Versão da extensão que falou por último. */
+  extensaoVersao: string | null;
+}
+
+export const REGRAS_VAZIAS: Regras = {
+  precoMin: null,
+  precoMax: null,
+  anoMin: null,
+  anoMax: null,
+  kmMax: null,
+  palavrasObrigatorias: [],
+  palavrasProibidas: [],
+  ignorarPatrocinados: true,
+  idadeMaxDias: null,
+  apenasParticular: false,
+  cidades: [],
+};
+
+export function configPadrao(): Config {
+  return {
+    versao: 1,
+    pausado: false,
+    modoSimulado: true,
+    buscas: [],
+    mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
+    ritmo: { horaInicio: 9, horaFim: 19, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
+    monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
+  };
+}
+
+export function estadoRoboVazio(): EstadoRobo {
+  return { ultimaExecucao: null, ultimaAcao: null, sessao: 'desconhecida', ultimoErro: null, envios: [], proximoEnvioApos: 0, ultimaBuscaEm: {}, ultimoMonitorEm: 0, pausadoAte: 0, extensaoVistaEm: null, extensaoVersao: null };
+}
+
+/** Quem usa o serviço: cada cliente tem o seu funil, a sua configuração e a sua extensão. */
+export interface Cliente {
+  id: string;
+  email: string;
+  nome: string;
+  papel: 'cliente' | 'admin';
+  ativo: boolean;
+  /** Assinatura paga até (ms). null = sem data de vencimento. */
+  ativoAte: number | null;
+  /** scrypt (ver src/lib/adm/password.ts). O administrador entra com a senha do /adm, não com esta. */
+  senhaHash: string | null;
+  /** Sobe a cada troca de senha ou bloqueio: derruba as sessões e a extensão pareada. */
+  geracao: number;
+  /** sha256 do código da extensão pareada (o código em si só existe dentro da extensão). */
+  extTokenHash: string | null;
+  notas: string;
+  criadoEm: number;
+  ultimoLoginEm: number | null;
+}
+
+export type ChaveDoc = 'config' | 'estado' | 'leads';
+
+/** O cliente pode usar o robô agora? (ativo e dentro do prazo pago) */
+export function assinaturaValida(c: Pick<Cliente, 'ativo' | 'ativoAte' | 'papel'>, agora: number): boolean {
+  if (c.papel === 'admin') return true;
+  return c.ativo && (c.ativoAte == null || agora <= c.ativoAte);
+}

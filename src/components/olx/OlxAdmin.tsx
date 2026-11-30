@@ -1,0 +1,183 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Copy, KeyRound, LogOut, Plus, Unplug } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import type { Resumo } from '@/lib/olx/funil';
+
+interface Linha {
+  id: string;
+  nome: string;
+  email: string;
+  papel: 'cliente' | 'admin';
+  ativo: boolean;
+  ativoAte: number | null;
+  assinaturaValida: boolean;
+  notas: string;
+  criadoEm: number;
+  ultimoLoginEm: number | null;
+  extensaoPareada: boolean;
+  extensaoVistaEm: number | null;
+  extensaoVersao: string | null;
+  ultimoErro: string | null;
+  enviadosHoje: number;
+  modo: 'pausado' | 'ensaio' | 'real';
+  buscas: number;
+  resumo: Resumo;
+}
+
+const CAB = { 'Content-Type': 'application/json', 'x-olx': '1' };
+const campo = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
+const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
+const quando = (ms: number | null) => (ms == null ? '—' : new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+/** ms → "2026-12-31" (dia de Brasília), para o campo de data. */
+const paraCampo = (ms: number | null) => (ms == null ? '' : new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10));
+
+/** Mostra a senha provisória uma vez, com o texto pronto para mandar ao cliente. */
+function SenhaGerada({ email, senha, fechar }: { email: string; senha: string; fechar: () => void }) {
+  const [copiado, setCopiado] = useState(false);
+  const recado = `Seu acesso à Prospecção OLX:\n${typeof window !== 'undefined' ? window.location.origin : ''}/olx\nE-mail: ${email}\nSenha provisória: ${senha}\nNo primeiro acesso, troque a senha em "Minha conta".`;
+  return (
+    <div className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
+      <p className="font-medium text-emerald-200">Senha provisória gerada. Ela não aparece de novo: copie agora e mande ao cliente.</p>
+      <pre className="whitespace-pre-wrap rounded-md bg-background p-3 text-xs">{recado}</pre>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => { navigator.clipboard.writeText(recado); setCopiado(true); }}><Copy className="size-4" /> {copiado ? 'Copiado' : 'Copiar o recado'}</Button>
+        <Button size="sm" variant="ghost" onClick={fechar}>Fechar</Button>
+      </div>
+    </div>
+  );
+}
+
+export function OlxAdmin() {
+  const [linhas, setLinhas] = useState<Linha[] | null>(null);
+  const [agora, setAgora] = useState(0);
+  const [erro, setErro] = useState<string | null>(null);
+  const [senha, setSenha] = useState<{ email: string; senha: string } | null>(null);
+  const [novo, setNovo] = useState({ nome: '', email: '', ativoAte: '', notas: '' });
+  const [criando, setCriando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const r = await fetch('/olx/api/admin/clientes', { cache: 'no-store' });
+    if (r.status === 401) return void (window.location.href = '/olx/entrar');
+    const j = (await r.json().catch(() => ({}))) as { clientes?: Linha[]; agora?: number; erro?: string };
+    if (!r.ok || !j.clientes) return setErro(j.erro ?? `HTTP ${r.status}`);
+    setLinhas(j.clientes);
+    setAgora(j.agora ?? Date.now());
+    setErro(null);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na montagem; o setState só roda depois do fetch
+    carregar();
+    const t = setInterval(carregar, 30_000);
+    return () => clearInterval(t);
+  }, [carregar]);
+
+  async function criar() {
+    setCriando(true);
+    const r = await fetch('/olx/api/admin/clientes', { method: 'POST', headers: CAB, body: JSON.stringify(novo) });
+    const j = (await r.json().catch(() => ({}))) as { email?: string; senha?: string; erro?: string };
+    setCriando(false);
+    if (!r.ok || !j.senha) return setErro(j.erro ?? 'Não consegui criar o cliente.');
+    setSenha({ email: j.email as string, senha: j.senha });
+    setNovo({ nome: '', email: '', ativoAte: '', notas: '' });
+    carregar();
+  }
+
+  async function patch(corpo: Record<string, unknown>) {
+    const r = await fetch('/olx/api/admin/clientes', { method: 'PATCH', headers: CAB, body: JSON.stringify(corpo) });
+    const j = (await r.json().catch(() => ({}))) as { senha?: string; erro?: string };
+    if (!r.ok) setErro(j.erro ?? 'Não consegui salvar.');
+    carregar();
+    return j;
+  }
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl">Prospecção OLX · clientes</h1>
+          <p className="text-sm text-muted-foreground">Quem contratou, se o robô de cada um está ligado e como estão as respostas.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/olx" className="rounded-md border border-border px-3 py-1.5 text-sm">Meu painel</Link>
+          <form method="post" action="/olx/api/sair"><Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button></form>
+        </div>
+      </header>
+
+      {erro && <p className="rounded-md bg-red-500/15 p-2 text-sm text-red-300">{erro}</p>}
+      {senha && <SenhaGerada email={senha.email} senha={senha.senha} fechar={() => setSenha(null)} />}
+
+      <section className="space-y-3 rounded-lg border border-border p-4">
+        <h2 className="font-medium">Novo cliente</h2>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <input className={campo} placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
+          <input className={campo} placeholder="E-mail" type="email" value={novo.email} onChange={(e) => setNovo({ ...novo, email: e.target.value })} />
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">Pago até <input className={campo} type="date" value={novo.ativoAte} onChange={(e) => setNovo({ ...novo, ativoAte: e.target.value })} /></label>
+          <input className={campo} placeholder="Notas (plano, telefone…)" value={novo.notas} onChange={(e) => setNovo({ ...novo, notas: e.target.value })} />
+        </div>
+        <Button onClick={criar} disabled={criando || !novo.email}><Plus className="size-4" /> Criar e gerar senha provisória</Button>
+        <p className={texto}>O cliente entra com esse e-mail no painel e na extensão. Sem data em “pago até”, o acesso não vence; com data, o robô para sozinho no dia seguinte.</p>
+      </section>
+
+      {!linhas ? (
+        <p className="text-sm text-muted-foreground">Carregando…</p>
+      ) : (
+        <section className="space-y-3">
+          {linhas.map((c) => {
+            const viva = c.extensaoVistaEm != null && agora - c.extensaoVistaEm < 5 * 60_000;
+            return (
+              <div key={c.id} className={cn('space-y-3 rounded-lg border p-4', !c.assinaturaValida ? 'border-red-500/40' : 'border-border')}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="font-medium">{c.nome} {c.papel === 'admin' && <span className="text-xs text-muted-foreground">(você)</span>}</div>
+                    <div className="text-xs text-muted-foreground">{c.email} · último acesso {quando(c.ultimoLoginEm)}</div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <span className={cn('rounded-full px-2.5 py-1', viva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>Robô {viva ? 'ligado' : c.extensaoPareada ? 'desligado' : 'não instalado'}</span>
+                    <span className={cn('rounded-full px-2.5 py-1', c.modo === 'real' ? 'bg-red-500/20 text-red-300' : c.modo === 'ensaio' ? 'bg-sky-500/20 text-sky-300' : 'bg-muted')}>{c.modo === 'real' ? 'envio real' : c.modo}</span>
+                    {!c.assinaturaValida && <span className="rounded-full bg-red-500/20 px-2.5 py-1 text-red-300">{c.ativo ? 'vencido' : 'bloqueado'}</span>}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-6">
+                  <div><div className="text-xs text-muted-foreground">Buscas ativas</div>{c.buscas}</div>
+                  <div><div className="text-xs text-muted-foreground">Enviados hoje</div>{c.enviadosHoje}</div>
+                  <div><div className="text-xs text-muted-foreground">Enviados (total)</div>{c.resumo.enviados}</div>
+                  <div><div className="text-xs text-muted-foreground">Responderam</div>{c.resumo.responderam}</div>
+                  <div><div className="text-xs text-muted-foreground">Taxa</div>{c.resumo.taxaResposta == null ? '—' : `${Math.round(c.resumo.taxaResposta * 100)}%`}</div>
+                  <div><div className="text-xs text-muted-foreground">Na fila</div>{c.resumo.porStatus.fila}</div>
+                </div>
+                {c.ultimoErro && <p className="flex items-start gap-2 text-xs text-amber-300"><AlertTriangle className="mt-0.5 size-3 shrink-0" /> {c.ultimoErro}</p>}
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
+                  <Link href={c.papel === 'admin' ? '/olx' : `/olx?c=${encodeURIComponent(c.id)}`} className="rounded-md border border-border px-3 py-1.5">{c.papel === 'admin' ? 'Abrir meu painel' : 'Abrir o painel'}</Link>
+                  {c.papel === 'cliente' && (
+                    <>
+                      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        Pago até
+                        <input type="date" className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground" defaultValue={paraCampo(c.ativoAte)} onBlur={(e) => e.target.value !== paraCampo(c.ativoAte) && patch({ id: c.id, acao: 'editar', ativoAte: e.target.value })} />
+                      </label>
+                      <Button size="sm" variant="outline" onClick={async () => { if (!window.confirm(`Gerar senha provisória nova para ${c.email}? A atual deixa de valer.`)) return; const j = await patch({ id: c.id, acao: 'redefinirSenha' }); if (j.senha) setSenha({ email: c.email, senha: j.senha }); }}>
+                        <KeyRound className="size-4" /> Nova senha
+                      </Button>
+                      {c.extensaoPareada && <Button size="sm" variant="ghost" onClick={() => window.confirm('Desligar a extensão pareada deste cliente? Será preciso entrar de novo pelo ícone da extensão.') && patch({ id: c.id, acao: 'desparear' })}><Unplug className="size-4" /> Desligar extensão</Button>}
+                      <Button size="sm" variant={c.ativo ? 'ghost' : 'default'} className={c.ativo ? 'text-red-300' : ''} onClick={() => window.confirm(c.ativo ? `Bloquear ${c.nome}? O robô para e o acesso deixa de funcionar.` : `Desbloquear ${c.nome}?`) && patch({ id: c.id, acao: 'editar', ativo: !c.ativo })}>
+                        {c.ativo ? 'Bloquear' : 'Desbloquear'}
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {c.papel === 'cliente' && (
+                  <input className={cn(campo, 'text-xs')} placeholder="Notas" defaultValue={c.notas} onBlur={(e) => e.target.value !== c.notas && patch({ id: c.id, acao: 'editar', notas: e.target.value })} />
+                )}
+              </div>
+            );
+          })}
+          {linhas.length === 0 && <p className="text-sm text-muted-foreground">Nenhum cliente ainda.</p>}
+        </section>
+      )}
+    </main>
+  );
+}

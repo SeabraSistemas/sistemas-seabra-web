@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server';
+import { clienteDaExtensao, falha, SEM_CACHE } from '@/lib/olx/acesso';
+import { aplicarAlerta, aplicarBusca, aplicarEnvio, aplicarMonitor, aplicarSessao } from '@/lib/olx/aplicar';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
+const lista = (v: unknown, max: number): unknown[] => (Array.isArray(v) ? v.slice(0, max) : []);
+
+/** O que a extensão achou ao cumprir a tarefa. Tudo é validado: o corpo vem de fora do servidor. */
+export async function POST(request: Request) {
+  const cliente = await clienteDaExtensao(request);
+  if (cliente instanceof NextResponse) return cliente;
+  const texto = await request.text();
+  if (texto.length > 2_000_000) return NextResponse.json({ erro: 'grande demais' }, { status: 413 });
+  let c: Record<string, unknown>;
+  try {
+    c = JSON.parse(texto);
+  } catch {
+    return NextResponse.json({ erro: 'json inválido' }, { status: 400 });
+  }
+  const resp = (o: unknown) => NextResponse.json({ ok: true, ...(o as object) }, { headers: SEM_CACHE });
+  const id = cliente.id;
+
+  try {
+    switch (c.tipo) {
+      case 'buscar': {
+        const cards = lista(c.cards, 200).map((x) => x as { url?: unknown; texto?: unknown }).filter((x) => typeof x.url === 'string' && typeof x.texto === 'string').map((x) => ({ url: x.url as string, texto: x.texto as string }));
+        return resp(await aplicarBusca(id, str(c.buscaId, 40), cards));
+      }
+      case 'enviar':
+        await aplicarEnvio(id, { leadId: str(c.leadId, 30), ok: c.ok === true, simulado: c.simulado === true, texto: str(c.texto, 2000), motivo: str(c.motivo), definitivo: c.definitivo === true });
+        return resp({});
+      case 'monitorar': {
+        const itens = lista(c.itens, 100).map((x) => x as { leadId?: unknown; texto?: unknown }).filter((x) => typeof x.leadId === 'string' && typeof x.texto === 'string').map((x) => ({ leadId: x.leadId as string, texto: x.texto as string }));
+        return resp(await aplicarMonitor(id, itens));
+      }
+      case 'alerta':
+        await aplicarAlerta(id, str(c.motivo) || 'a OLX bloqueou ou pediu verificação');
+        return resp({});
+      case 'sessao':
+        await aplicarSessao(id, c.logado === true);
+        return resp({});
+      default:
+        return NextResponse.json({ erro: 'tipo desconhecido' }, { status: 400 });
+    }
+  } catch (e) {
+    return falha(e);
+  }
+}

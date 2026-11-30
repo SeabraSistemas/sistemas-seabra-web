@@ -1,0 +1,373 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aplicarRegras } from '@/lib/olx/filtro';
+import { descreverBusca, montarUrlBusca } from '@/lib/olx/busca-url';
+import { versaoMenor } from '@/lib/olx/extensao';
+import { RepoMemoria } from '@/lib/olx/repo';
+import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
+import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
+import { expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
+import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
+import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
+import { podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
+import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
+import { detectarResposta } from '@/lib/olx/resposta';
+import { proximaTarefa } from '@/lib/olx/tarefa';
+
+// 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
+const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
+const H = 3_600_000;
+
+const anuncio = (o: Partial<Anuncio> = {}): Anuncio => ({
+  id: '1', url: 'https://x', titulo: 'Toyota Hilux CD SRX 4X4 2.8 TDI Aut. 2024', preco: 275900, km: 53000, ano: 2024,
+  cidade: 'Balneário Camboriú', patrocinado: false, publicadoEm: AGORA - H, vendedor: null, ...o,
+});
+
+test('leitura: preço, km, ano e id do anúncio', () => {
+  assert.equal(parsePreco('R$ 275.900'), 275900);
+  assert.equal(parsePreco('R$ 1.250,50'), 1250);
+  assert.equal(parsePreco('Preço a combinar'), null);
+  assert.equal(parseKm('53.000 km'), 53000);
+  assert.equal(parseKm('0 km'), 0);
+  assert.equal(extrairAno('Toyota Hilux CD SRX Plus 4X4 2.8 TDI Die. Aut. 2024'), 2024);
+  assert.equal(extrairAno('Fiat Uno 1.0 8v'), null);
+  assert.equal(idAnuncio('https://sc.olx.com.br/norte/autos/toyota-hilux-2024-1533482966'), '1533482966');
+  assert.equal(idAnuncio('https://sc.olx.com.br/norte/autos/toyota-hilux-2024-1533482966?lis=x'), '1533482966');
+  assert.equal(idAnuncio('https://www.olx.com.br/'), null);
+});
+
+test('leitura: datas "Hoje", "Ontem" e "27 nov" no relógio de Brasília', () => {
+  assert.equal(parseDataAnuncio('Hoje, 13:48', AGORA), Date.UTC(2026, 10, 27, 16, 48));
+  assert.equal(parseDataAnuncio('Ontem, 13:48', AGORA), Date.UTC(2026, 10, 26, 16, 48));
+  assert.equal(parseDataAnuncio('25 nov, 09:05', AGORA), Date.UTC(2026, 10, 25, 12, 5));
+  assert.equal(parseDataAnuncio('30 dez, 10:00', Date.UTC(2027, 0, 2, 15, 0)), Date.UTC(2026, 11, 30, 13, 0), 'dezembro lido em janeiro é do ano anterior');
+  assert.equal(parseDataAnuncio('sem data', AGORA), null);
+});
+
+test('filtro: cada exigência recusa com o motivo certo', () => {
+  const r = { ...REGRAS_VAZIAS };
+  assert.deepEqual(aplicarRegras(anuncio(), r, AGORA), { ok: true, motivo: null });
+  assert.match(aplicarRegras(anuncio({ patrocinado: true }), r, AGORA).motivo!, /patrocinado/);
+  assert.equal(aplicarRegras(anuncio({ patrocinado: true }), { ...r, ignorarPatrocinados: false }, AGORA).ok, true);
+  assert.match(aplicarRegras(anuncio({ preco: 50000 }), { ...r, precoMin: 100000 }, AGORA).motivo!, /abaixo/);
+  assert.match(aplicarRegras(anuncio({ preco: 900000 }), { ...r, precoMax: 300000 }, AGORA).motivo!, /acima/);
+  assert.match(aplicarRegras(anuncio({ preco: null }), { ...r, precoMax: 300000 }, AGORA).motivo!, /sem preço/);
+  assert.match(aplicarRegras(anuncio({ ano: 2015 }), { ...r, anoMin: 2020 }, AGORA).motivo!, /ano/);
+  assert.match(aplicarRegras(anuncio({ km: 200000 }), { ...r, kmMax: 100000 }, AGORA).motivo!, /km/);
+  assert.match(aplicarRegras(anuncio(), { ...r, palavrasObrigatorias: ['automática'] }, AGORA).motivo!, /falta/);
+  assert.equal(aplicarRegras(anuncio({ titulo: 'Hilux Automática' }), { ...r, palavrasObrigatorias: ['automatica'] }, AGORA).ok, true, 'ignora acento e maiúscula');
+  assert.match(aplicarRegras(anuncio({ titulo: 'Hilux batida' }), { ...r, palavrasProibidas: ['BATIDA'] }, AGORA).motivo!, /tem/);
+  assert.match(aplicarRegras(anuncio({ publicadoEm: AGORA - 10 * 24 * H }), { ...r, idadeMaxDias: 3 }, AGORA).motivo!, /dias/);
+  assert.match(aplicarRegras(anuncio({ vendedor: 'profissional' }), { ...r, apenasParticular: true }, AGORA).motivo!, /profissional/);
+  assert.equal(aplicarRegras(anuncio({ vendedor: null }), { ...r, apenasParticular: true }, AGORA).ok, true, 'vendedor não identificado não barra');
+});
+
+test('mensagem: variáveis, opções sorteadas e variáveis erradas', () => {
+  const ctx = { titulo: 'Hilux 2024', cidade: 'Joinville', preco: 275900 };
+  assert.equal(renderizar('Oi, vi o {titulo} em {cidade} por {preco}.', ctx), 'Oi, vi o Hilux 2024 em Joinville por R$ 275.900.');
+  assert.equal(renderizar('[Olá|Oi|Bom dia]!', ctx, () => 0), 'Olá!');
+  assert.equal(renderizar('[Olá|Oi|Bom dia]!', ctx, () => 0.99), 'Bom dia!');
+  assert.equal(renderizar('{preco}', { ...ctx, preco: null }), '');
+  assert.deepEqual(variaveisDesconhecidas('{titulo} {nome} {telefone}'), ['nome', 'telefone']);
+  assert.equal(renderizar('Oi {nome}', ctx), 'Oi {nome}', 'variável desconhecida fica visível, não some');
+  assert.equal(escolherTemplate([], ['padrão'], () => 0), 'padrão');
+  assert.equal(escolherTemplate(['da busca'], ['padrão'], () => 0), 'da busca');
+  assert.equal(escolherTemplate([], []), null);
+});
+
+test('ritmo: janela, dias, tetos e intervalo', () => {
+  const r = configPadrao().ritmo; // 9h–19h, seg–sáb, 15/dia, 4/hora
+  assert.deepEqual(podeEnviar(AGORA, r, [], 0), { ok: true, motivo: null });
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 11, 0), r, [], 0).motivo!, /janela/, '08:00 de Brasília');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 22, 0), r, [], 0).motivo!, /janela/, '19:00 já é fora');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 29, 18, 0), r, [], 0).motivo!, /dia de envio/, 'domingo');
+  assert.match(podeEnviar(AGORA, r, [AGORA - 50 * 60_000, AGORA - 40 * 60_000, AGORA - 30 * 60_000, AGORA - 20 * 60_000], 0).motivo!, /hora/);
+  const dia = Array.from({ length: 15 }, (_, i) => Date.UTC(2026, 10, 27, 12, i)); // 09:00… do mesmo dia
+  assert.match(podeEnviar(AGORA, r, dia, 0).motivo!, /dia/);
+  assert.equal(podeEnviar(AGORA, r, dia.map((e) => e - 86_400_000), 0).ok, true, 'envios de ontem não contam no teto do dia');
+  assert.match(podeEnviar(AGORA, r, [], AGORA + 1000).motivo!, /intervalo/);
+  assert.equal(sortearIntervaloMs(r, () => 0), 240_000);
+  assert.equal(sortearIntervaloMs(r, () => 1), 900_000);
+  assert.equal(podarEnvios([AGORA - 4 * 86_400_000, AGORA], AGORA).length, 1);
+});
+
+const lead = (o: Partial<Lead>): Lead => ({
+  id: '1', url: 'u', titulo: 't', preco: 1, cidade: 'c', buscaId: 'b', status: 'enviado', motivo: null,
+  encontradoEm: AGORA - 10 * 24 * H, enviadoEm: AGORA - 8 * 24 * H, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: 'm', tentativas: 1, real: true, ...o,
+});
+
+test('funil: expira só quem foi enviado e passou do prazo; resumo e taxa de resposta', () => {
+  const leads = [lead({ id: 'a' }), lead({ id: 'b', enviadoEm: AGORA - 2 * 24 * H }), lead({ id: 'c', status: 'respondeu', respondeuEm: AGORA - 7 * 24 * H }), lead({ id: 'd', status: 'fila', enviadoEm: null })];
+  const { leads: depois, expirados } = expirarSemResposta(leads, AGORA, 7);
+  assert.equal(expirados, 1);
+  assert.deepEqual(depois.map((l) => l.status), ['descartado', 'enviado', 'respondeu', 'fila']);
+  assert.match(depois[0].motivo!, /7 dias/);
+  const r = resumo(depois);
+  assert.equal(r.enviados, 3);
+  assert.equal(r.responderam, 1);
+  assert.equal(Math.round((r.taxaResposta as number) * 100), 33);
+  assert.equal(Math.round(r.medianaHorasAteResposta as number), 24);
+  assert.equal(resumo([lead({ real: false })]).taxaResposta, null, 'simulado não entra na taxa');
+});
+
+test('config: só endereço da OLX, limites aplicados e modo simulado sempre ligado por padrão', () => {
+  assert.equal(urlDeBuscaValida('https://www.olx.com.br/autos-e-pecas/carros'), true);
+  assert.equal(urlDeBuscaValida('https://sc.olx.com.br/x'), true);
+  assert.equal(urlDeBuscaValida('http://www.olx.com.br/x'), false);
+  assert.equal(urlDeBuscaValida('https://olx.com.br.evil.com/x'), false);
+  assert.equal(urlDeBuscaValida('https://evil.com/olx.com.br'), false);
+  assert.equal(urlDeBuscaValida('javascript:alert(1)'), false);
+
+  const vazio = normalizarConfig(null);
+  assert.equal(vazio.modoSimulado, true);
+  assert.equal(vazio.pausado, false);
+  assert.equal(normalizarConfig({ modoSimulado: 'false' }).modoSimulado, true, 'só o booleano false desliga');
+  assert.equal(normalizarConfig({ modoSimulado: false }).modoSimulado, false);
+
+  const c = normalizarConfig({
+    buscas: [
+      { nome: 'ok', url: 'https://www.olx.com.br/a', maxPaginas: 99, regras: { precoMax: '300000', kmMax: -5 } },
+      { nome: 'ruim', url: 'https://evil.com' },
+      { id: 'busca1', url: 'https://www.olx.com.br/b' },
+    ],
+    ritmo: { horaInicio: 20, horaFim: 10, maxPorDia: 9999, intervaloMinSeg: 900, intervaloMaxSeg: 100 },
+  });
+  assert.equal(c.buscas.length, 2, 'a de fora da OLX cai');
+  assert.equal(c.buscas[0].maxPaginas, 5);
+  assert.equal(c.buscas[0].regras.precoMax, 300000);
+  assert.equal(c.buscas[0].regras.kmMax, 0);
+  assert.notEqual(c.buscas[0].id, c.buscas[1].id, 'ids repetidos são separados');
+  assert.ok(c.ritmo.horaInicio < c.ritmo.horaFim);
+  assert.equal(c.ritmo.maxPorDia, 60);
+  assert.ok(c.ritmo.intervaloMinSeg <= c.ritmo.intervaloMaxSeg);
+});
+
+test('leitura: card real da busca (texto lido na OLX em 29/11/2026)', () => {
+  const texto = 'Toyota Hilux CD SRX Plus 4X4 2.8 TDI Die. Aut. 2024\n53.000 km\nBranco\nR$ 275.900\n\nBalneário Camboriú, Praia dos Amores\n\nOntem, 13:48\n\nEnviar mensagem\nSlide 1\nSlide 2\nPatrocinado\nAdicionar aos favoritos';
+  const a = parseCard('https://sc.olx.com.br/norte-de-santa-catarina/autos-e-pecas/carros-vans-e-utilitarios/toyota-hilux-cd-srx-plus-4x4-2-8-tdi-die-aut-2024-1533482966', texto, AGORA)!;
+  assert.equal(a.id, '1533482966');
+  assert.equal(a.titulo, 'Toyota Hilux CD SRX Plus 4X4 2.8 TDI Die. Aut. 2024');
+  assert.equal(a.preco, 275900);
+  assert.equal(a.km, 53000);
+  assert.equal(a.ano, 2024);
+  assert.equal(a.cidade, 'Balneário Camboriú, Praia dos Amores');
+  assert.equal(a.patrocinado, true);
+  assert.equal(a.publicadoEm, Date.UTC(2026, 10, 26, 16, 48));
+  assert.equal(parseCard('https://www.olx.com.br/sem-id', texto, AGORA), null);
+  const semPreco = parseCard('https://x.olx.com.br/a-1234567', 'Fiat Uno 2010\nSão Paulo\nHoje, 10:00', AGORA)!;
+  assert.equal(semPreco.preco, null);
+  assert.equal(semPreco.cidade, 'São Paulo');
+});
+
+const MSG = 'Olá, tudo bem? Vi seu anúncio do Hilux 2024 em Joinville. Ainda está disponível?';
+
+// Conversa real capturada em 30/11/2026 (mensagem mais nova primeiro; autor, horário e texto em linhas seguidas).
+const CARTAO = 'Hoje, 30 de novembro de 2026\nF\nFelipe Leal\n5\nanos na OLX\nComprar\nFazer oferta\nFotos\nCâmera\nVídeos\nDetalhes da conversa\nSom de computador\n\nR$ 450\n\nNegociante\nF\nFelipe Leal\n5 anos na OLX\n1 anuncio\nAcessar perfil completo\nMarcar como não lido\nDenunciar conversa\nBloquear usuário\nExcluir conversa\nRobô OLX: conferindo respostas (supervisionado)\nParar';
+const NOSSA = 'Você\n14:49\nOlá, tudo bem? Vi seu anúncio do Som de computador. Ainda está disponível?\nLida';
+const TOPO = 'A OLX não solicita seus dados ou envia links por este chat.\n\nF\nSom de computador';
+
+test('resposta: reconhece a fala da outra pessoa pelo formato autor/horário/texto, sem confundir cartão do vendedor nem status', () => {
+  const semResposta = `${TOPO}\n${NOSSA}\n${CARTAO}`;
+  assert.equal(detectarResposta(semResposta, MSG), false, 'só a nossa mensagem e o cartão do vendedor: sem resposta');
+  const comResposta = `${TOPO}\nFelipe Leal\nFelipe Leal\n14:53\nSim, ainda está disponível.\n${NOSSA}\n${CARTAO}`;
+  assert.equal(detectarResposta(comResposta, MSG), true, 'a resposta vem ANTES da nossa mensagem no texto');
+  assert.equal(detectarResposta('', MSG), false);
+  assert.equal(detectarResposta('Você\n09:12\nOlá\nEnviada\nHoje, 29 de novembro de 2026', MSG), false, 'status e cabeçalho de dia não são resposta');
+  assert.equal(detectarResposta('Super Auto\n09:40\nBom dia! Está sim.', MSG), true);
+});
+
+test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', () => {
+  const cfg = { ...configPadrao(), buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x?q=a', maxPaginas: 2, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] };
+  const est = estadoRoboVazio();
+  const fila = lead({ id: '111111', status: 'fila', enviadoEm: null, real: false, mensagem: null, cidade: 'Joinville, Centro' });
+  const nada = (t: ReturnType<typeof proximaTarefa>) => t.tipo === 'nada';
+
+  assert.deepEqual(proximaTarefa({ ...cfg, pausado: true }, [fila], est, AGORA).tipo, 'nada');
+  assert.equal(proximaTarefa(cfg, [fila], { ...est, pausadoAte: AGORA + 1 }, AGORA).tipo, 'nada');
+
+  const t = proximaTarefa(cfg, [fila], est, AGORA, () => 0);
+  assert.equal(t.tipo, 'enviar');
+  if (t.tipo === 'enviar') {
+    assert.equal(t.simular, true, 'modo simulado vira ensaio');
+    assert.equal(t.chatUrl, 'https://chat.olx.com.br/?list-id=111111');
+    assert.match(t.texto, /Olá/);
+    assert.ok(!t.texto.includes('['), 'variações já sorteadas');
+    assert.match(t.texto, / em Joinville\./, '{cidade} sem o bairro');
+  }
+
+  // fora da janela de horário: não envia, cai para a busca vencida
+  const noite = Date.UTC(2026, 10, 27, 23, 30);
+  const b = proximaTarefa(cfg, [fila], est, noite);
+  assert.equal(b.tipo, 'buscar');
+  if (b.tipo === 'buscar') {
+    assert.equal(b.urls.length, 2);
+    assert.match(b.urls[1], /o=2/);
+  }
+  // busca recente + nada vencido
+  assert.ok(nada(proximaTarefa(cfg, [], { ...est, ultimaBuscaEm: { b1: noite - 5 * 60_000 } }, noite)));
+  // monitor vence antes da busca; só olha enviados DE VERDADE
+  const enviado = lead({ id: '222222', status: 'enviado', real: true });
+  assert.equal(proximaTarefa(cfg, [enviado], { ...est, ultimoMonitorEm: noite - 31 * 60_000 }, noite).tipo, 'monitorar');
+  assert.notEqual(proximaTarefa(cfg, [lead({ id: '3', status: 'enviado', real: false })], { ...est, ultimoMonitorEm: 0 }, noite).tipo, 'monitorar');
+  // intervalo entre envios
+  assert.notEqual(proximaTarefa(cfg, [fila], { ...est, proximoEnvioApos: AGORA + 60_000 }, AGORA).tipo, 'enviar');
+});
+
+test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta marca o lead, alerta pausa — e um cliente não vê o do outro', async () => {
+  const a = await import('@/lib/olx/armazem');
+  const ap = await import('@/lib/olx/aplicar');
+  a.usarRepo(new RepoMemoria());
+  const C = 'c_um';
+  await a.gravarConfig(C, { ...configPadrao(), modoSimulado: false, buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', maxPaginas: 1, regras: { ...REGRAS_VAZIAS, precoMax: 300000 }, mensagens: [] }] });
+
+  const card = (id: string, preco: string, extra = '') => ({ url: `https://sc.olx.com.br/a/carro-teste-${id}`, texto: `Carro ${id}\nR$ ${preco}\nJoinville\nHoje, 10:00${extra}` });
+  const r = await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), card('1000002', '900.000'), card('1000003', '120.000', '\nPatrocinado')], AGORA);
+  assert.deepEqual(r, { novos: 3, aFila: 1 });
+  assert.equal((await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000')], AGORA)).novos, 0, 'não repete anúncio');
+  assert.equal((await a.lerEstadoRobo(C)).ultimaBuscaEm.b1, AGORA);
+  assert.deepEqual(await a.lerLeads('c_outro'), [], 'o funil é de cada cliente');
+  assert.equal((await ap.aplicarBusca('c_outro', 'b1', [card('1000009', '1')], AGORA)).novos, 0, 'busca de outro cliente não existe para este');
+
+  await ap.aplicarEnvio(C, { leadId: '1000001', ok: true, simulado: true, texto: 'msg' }, AGORA, () => 0);
+  let l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.equal(l.status, 'enviado');
+  assert.equal(l.real, false);
+  assert.equal((await a.lerEstadoRobo(C)).envios.length, 0, 'ensaio não conta no teto de envios reais');
+  assert.ok((await a.lerEstadoRobo(C)).proximoEnvioApos > AGORA, 'mas respeita o intervalo');
+
+  await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, real: true, mensagem: MSG } : x)), resultado: null }));
+  const m = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: `Super Auto\n09:40\nPode vir ver sim\nVocê\n09:12\n${MSG}` }], AGORA + 3_600_000);
+  assert.deepEqual(m.respondeu.map((x) => x.leadId), ['1000001']);
+  l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.equal(l.status, 'respondeu');
+
+  await ap.aplicarAlerta(C, 'A OLX bloqueou o acesso', AGORA);
+  assert.ok((await a.lerEstadoRobo(C)).pausadoAte >= AGORA + 6 * 3_600_000);
+  assert.match((await a.lerEstadoRobo(C)).ultimoErro!, /6 horas/);
+  a.usarRepo(null);
+});
+
+test('armazém: gravação condicional — duas escritas ao mesmo tempo não se perdem', async () => {
+  const a = await import('@/lib/olx/armazem');
+  const repo = new RepoMemoria();
+  a.usarRepo(repo);
+  await Promise.all(Array.from({ length: 5 }, (_, i) => a.atualizarLeads('c', (ls) => ({ leads: [...ls, lead({ id: `x${i}` })], resultado: null }))));
+  assert.equal((await a.lerLeads('c')).length, 5, 'as cinco gravações entraram');
+  assert.equal(await repo.gravarDoc('c', 'leads', [], 1), false, 'versão velha é recusada');
+  assert.equal((await a.lerConfig('nunca')).modoSimulado, true, 'sem documento: padrão seguro (ensaio)');
+  a.usarRepo(null);
+});
+
+test('busca montada: endereço da OLX conferido no site em 30/11/2026, recalculado no servidor', () => {
+  const r = { ...REGRAS_VAZIAS, precoMin: 100000, precoMax: 300000, apenasParticular: true };
+  assert.equal(montarUrlBusca({ categoria: 'carros', uf: 'sc', termo: 'hilux' }, r), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-sc?q=hilux&ps=100000&pe=300000&f=p&sf=1');
+  assert.equal(montarUrlBusca({ categoria: 'motos', uf: null, termo: '' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/motos?sf=1');
+  assert.equal(montarUrlBusca({ categoria: 'caminhoes', uf: 'xx', termo: ' scania  r450 ' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/caminhoes?q=scania+r450&sf=1', 'estado inválido vira Brasil');
+  const c = normalizarConfig({ buscas: [{ nome: 'm', montada: { categoria: 'carros', uf: 'PR', termo: 'civic' }, url: 'https://evil.com', regras: { precoMax: 80000 } }] });
+  assert.equal(c.buscas.length, 1);
+  assert.equal(c.buscas[0].url, 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pr?q=civic&pe=80000&sf=1', 'o endereço que veio do navegador é ignorado');
+  assert.equal(c.buscas[0].montada?.uf, 'pr');
+  assert.match(descreverBusca({ categoria: 'carros', uf: 'sc', termo: 'hilux' }, { ...r, cidades: ['Joinville'] }), /hilux · SC · R\$ 100\.000 a R\$ 300\.000 · Joinville · particular/);
+});
+
+test('leitura: card de 30/11/2026 com preço baixado, "Online", "Aceita trocas" e "Chat"', () => {
+  const t = 'Toyota Hilux SW4 SRV D4-d 4X4 3.0 TDI Dies. AUT 2013\n219.000 km\nBranco\nAceita trocas\n\nR$ 131.990\n\nR$ 129.990\nOnline\n\nChapecó, Jardim Itália\n\nHoje, 15:54\n\nChat\nSlide 1\nSlide 2\nHistórico Veicular\nAdicionar aos favoritos';
+  const a = parseCard('https://sc.olx.com.br/oeste-de-santa-catarina/autos-e-pecas/carros-vans-e-utilitarios/toyota-hilux-sw4-2013-1525573723', t, AGORA)!;
+  assert.equal(a.preco, 129990, 'vale o preço atual (o último)');
+  assert.equal(a.cidade, 'Chapecó, Jardim Itália', '"Online" não é cidade');
+  assert.equal(a.km, 219000);
+  assert.equal(a.ano, 2013);
+  const b = parseCard('https://sc.olx.com.br/x/hilux-2018-1557258404', 'Toyota Hilux CD SRV 2018\n146.000 km\nPrata\nAceita trocas\nR$ 145.900\n\nFlorianópolis, Ingleses\n\nHoje, 14:34\n\nChat', AGORA)!;
+  assert.equal(b.preco, 145900);
+  assert.equal(b.cidade, 'Florianópolis, Ingleses');
+});
+
+test('filtro: cidades escolhidas comparam só a cidade, sem acento', () => {
+  const r = { ...REGRAS_VAZIAS, cidades: ['Florianopolis', 'São José'] };
+  assert.equal(aplicarRegras(anuncio({ cidade: 'Florianópolis, Ingleses' }), r, AGORA).ok, true);
+  assert.equal(aplicarRegras(anuncio({ cidade: 'São José, Kobrasol' }), r, AGORA).ok, true);
+  assert.match(aplicarRegras(anuncio({ cidade: 'Palhoça, Centro' }), r, AGORA).motivo!, /fora das cidades/);
+});
+
+test('funil: poda só ignorados antigos e nunca quem recebeu mensagem', () => {
+  const velhos = Array.from({ length: 30 }, (_, i) => lead({ id: `i${i}`, status: 'ignorado', encontradoEm: AGORA - 40 * 24 * H, enviadoEm: null }));
+  const enviados = Array.from({ length: 5 }, (_, i) => lead({ id: `e${i}`, encontradoEm: AGORA - 90 * 24 * H }));
+  const novos = Array.from({ length: 10 }, (_, i) => lead({ id: `n${i}`, status: 'ignorado', encontradoEm: AGORA - H, enviadoEm: null }));
+  const p = podarLeads([...velhos, ...enviados, ...novos], AGORA, 20);
+  assert.equal(p.filter((l) => l.id.startsWith('e')).length, 5);
+  assert.equal(p.filter((l) => l.id.startsWith('i')).length, 0);
+  assert.equal(p.length, 15);
+  assert.equal(podarLeads(velhos, AGORA, 3000).length, 30, 'abaixo do limite não mexe');
+});
+
+test('sessão: assinatura, geração e validade', () => {
+  process.env.OLX_SESSION_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres!!';
+  const v = assinarSessao({ id: 'c_abc', geracao: 3 }, AGORA)!;
+  assert.deepEqual(lerSessao(v, AGORA + H), { id: 'c_abc', geracao: 3 });
+  assert.equal(lerSessao(v, AGORA + 31 * 24 * H), null, 'vence em 30 dias');
+  assert.equal(lerSessao(v.replace('c_abc', 'admin'), AGORA), null, 'trocar o id quebra a assinatura');
+  assert.equal(lerSessao(v.replace('.3.', '.4.'), AGORA), null);
+  assert.equal(lerSessao('lixo', AGORA), null);
+  assert.equal(assinarSessao({ id: 'a.b', geracao: 1 }, AGORA), null, 'id com ponto não entra');
+});
+
+test('trava de tentativas: 5 erros no e-mail ou 10 no IP fecham 15 minutos; acerto zera', () => {
+  const M = 60_000;
+  const falha = (em: number, ip = '1.1.1.1', chave = 'e:a') => ({ em, ip, chave, sucesso: false });
+  const quatro = [1, 2, 3, 4].map((i) => falha(AGORA - i * M));
+  assert.equal(avaliarBloqueio(quatro, '1.1.1.1', 'e:a', AGORA).bloqueado, false);
+  const cinco = [...quatro, falha(AGORA - 30_000)];
+  const b = avaliarBloqueio(cinco, '9.9.9.9', 'e:a', AGORA);
+  assert.equal(b.bloqueado, true);
+  assert.ok(b.esperaSegundos > 14 * 60 && b.esperaSegundos <= 15 * 60);
+  assert.equal(avaliarBloqueio(cinco, '9.9.9.9', 'e:a', AGORA + 16 * M).bloqueado, false, 'libera depois de 15 min');
+  assert.equal(avaliarBloqueio([...cinco, { em: AGORA - 10_000, ip: '1.1.1.1', chave: 'e:a', sucesso: true }], '1.1.1.1', 'e:a', AGORA).bloqueado, false, 'acerto zera');
+  const varredura = Array.from({ length: 10 }, (_, i) => falha(AGORA - i * 1000, '2.2.2.2', `e:${i}`));
+  assert.equal(avaliarBloqueio(varredura, '2.2.2.2', 'e:nova', AGORA).bloqueado, true, 'muitos e-mails do mesmo IP');
+});
+
+test('contas: cliente entra com a senha dele; bloqueado não entra; administrador entra com a senha do /adm; extensão pareia', async () => {
+  process.env.OLX_SESSION_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres!!';
+  const a = await import('@/lib/olx/armazem');
+  const contas = await import('@/lib/olx/contas');
+  const { gerarHash } = await import('@/lib/adm/password');
+  const repo = new RepoMemoria();
+  a.usarRepo(repo);
+  process.env.OLX_ADMIN_EMAIL = 'dono@exemplo.com';
+  process.env.OLX_ADMIN_PASSWORD_HASH = await gerarHash('senha-do-admin-teste');
+
+  const { cliente, senha } = await contas.criarCliente({ nome: 'Corretor', email: ' Corretor@Exemplo.com ', ativoAte: null, notas: '' }, AGORA);
+  assert.equal(cliente.email, 'corretor@exemplo.com');
+  assert.match(senha, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  assert.ok(!JSON.stringify(await repo.clientePorId(cliente.id)).includes(senha), 'senha só como hash');
+  await assert.rejects(contas.criarCliente({ nome: 'x', email: 'corretor@exemplo.com', ativoAte: null, notas: '' }), /já cadastrado/);
+
+  assert.equal((await contas.autenticar('corretor@exemplo.com', 'errada', '1.1.1.1', AGORA)).ok, false);
+  const ok = await contas.autenticar('CORRETOR@exemplo.com', senha, '1.1.1.1', AGORA);
+  assert.equal(ok.ok, true);
+  assert.equal((await contas.autenticar('ninguem@exemplo.com', senha, '1.1.1.1', AGORA)).ok, false);
+
+  const token = await contas.parearExtensao((await repo.clientePorId(cliente.id))!);
+  assert.equal((await contas.clienteDoToken(token))?.id, cliente.id);
+  assert.ok(!JSON.stringify(await repo.listarClientes()).includes(token), 'código da extensão só como hash');
+  const token2 = await contas.parearExtensao((await repo.clientePorId(cliente.id))!);
+  assert.equal(await contas.clienteDoToken(token), null, 'parear de novo desliga o Chrome anterior');
+  assert.equal((await contas.clienteDoToken(token2))?.id, cliente.id);
+
+  const trocou = await contas.trocarSenha((await repo.clientePorId(cliente.id))!, senha, 'nova-senha-123');
+  assert.equal(trocou.ok, true);
+  assert.equal((await repo.clientePorId(cliente.id))!.geracao, 2, 'troca de senha derruba as sessões');
+
+  await contas.editarCliente((await repo.clientePorId(cliente.id))!, { ativo: false });
+  assert.equal((await contas.autenticar('corretor@exemplo.com', 'nova-senha-123', '3.3.3.3', AGORA)).ok, false, 'bloqueado não entra');
+  assert.equal((await repo.clientePorId(cliente.id))!.extTokenHash, null, 'bloquear desliga a extensão');
+
+  const adm = await contas.autenticar('dono@exemplo.com', 'senha-do-admin-teste', '4.4.4.4', AGORA);
+  assert.equal(adm.ok && adm.cliente.papel, 'admin');
+  assert.equal((await repo.clientePorId('admin'))?.email, 'dono@exemplo.com');
+  assert.equal(assinaturaValida({ ativo: true, ativoAte: AGORA - 1, papel: 'cliente' }, AGORA), false, 'vencido');
+  assert.equal(assinaturaValida({ ativo: true, ativoAte: AGORA - 1, papel: 'admin' }, AGORA), true);
+  assert.equal(versaoMenor('0.1.5', '0.2.0'), true);
+  assert.equal(versaoMenor('0.10.0', '0.9.9'), false);
+  a.usarRepo(null);
+});

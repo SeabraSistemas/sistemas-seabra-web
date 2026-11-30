@@ -1,0 +1,37 @@
+import { NextResponse } from 'next/server';
+import { contexto, falha, SEM_CACHE } from '@/lib/olx/acesso';
+import { atualizarLeads, gravarConfig } from '@/lib/olx/armazem';
+import { normalizarConfig } from '@/lib/olx/config';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function PUT(request: Request) {
+  const ctx = await contexto(request, true);
+  if (ctx instanceof NextResponse) return ctx;
+  const texto = await request.text();
+  if (texto.length > 500_000) return NextResponse.json({ erro: 'grande demais' }, { status: 413 });
+  let corpo: unknown;
+  try {
+    corpo = JSON.parse(texto);
+  } catch {
+    return NextResponse.json({ erro: 'json inválido' }, { status: 400 });
+  }
+  try {
+    const id = ctx.dono.id;
+    const nova = normalizarConfig(corpo);
+    const antes = await gravarConfig(id, nova);
+    // Saiu do ensaio: o que foi só digitado (sem enviar) volta para a fila, senão o envio real nunca chegaria neles.
+    if (antes.modoSimulado && !nova.modoSimulado) {
+      await atualizarLeads(id, (leads) => ({
+        leads: leads.map((l) => (l.status === 'enviado' && !l.real ? { ...l, status: 'fila' as const, enviadoEm: null, mensagem: null, tentativas: 0, motivo: null } : l)),
+        resultado: null,
+      }));
+    }
+    // Avisa o que a normalização mudou de forma relevante (busca que não é da OLX cai sem barulho).
+    const pedidas = Array.isArray((corpo as { buscas?: unknown[] })?.buscas) ? (corpo as { buscas: unknown[] }).buscas.length : 0;
+    return NextResponse.json({ config: nova, buscasDescartadas: Math.max(0, pedidas - nova.buscas.length) }, { headers: SEM_CACHE });
+  } catch (e) {
+    return falha(e);
+  }
+}

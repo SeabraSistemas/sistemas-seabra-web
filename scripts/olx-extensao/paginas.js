@@ -1,0 +1,153 @@
+/**
+ * Funções que rodam DENTRO das páginas da OLX (injetadas por chrome.scripting.executeScript). Cada uma é
+ * autocontida: não enxerga nada de fora, só a página. Nenhuma tenta esconder que é automação — se a OLX
+ * bloqueia ou pede verificação, devolvem `bloqueado` e a extensão para.
+ */
+
+/** Texto que indica bloqueio/verificação. Devolve a frase ou null. */
+function olxDetectarBloqueio() {
+  const t = (document.body?.innerText || '').slice(0, 4000);
+  const m = t.match(/Sorry, you have been blocked|you are unable to access|captcha|verifique que voc[êe] [ée] humano|verifying you are human|checking your browser|confirme que voc[êe] n[ãa]o [ée] um rob[ôo]/i);
+  if (m) return m[0];
+  if (document.querySelector('iframe[src*="captcha"], iframe[src*="challenge"]')) return 'captcha na página';
+  return null;
+}
+
+function olxFaixa(texto) {
+  const faixa = document.createElement('div');
+  faixa.id = '__olx_faixa';
+  faixa.style.cssText = 'position:fixed;z-index:2147483647;left:0;right:0;top:0;padding:6px 12px;font:600 13px system-ui;color:#fff;background:#1d4ed8;display:flex;gap:12px;align-items:center';
+  faixa.textContent = texto;
+  const parar = document.createElement('button');
+  parar.textContent = 'Parar';
+  parar.style.cssText = 'margin-left:auto;padding:2px 10px;border-radius:6px;border:0;font-weight:600;cursor:pointer';
+  parar.onclick = () => { window.__olxCancelado = true; try { chrome.runtime.sendMessage({ parar: true }); } catch (e) {} };
+  faixa.appendChild(parar);
+  document.getElementById('__olx_faixa')?.remove();
+  document.documentElement.appendChild(faixa);
+}
+
+/** Busca: espera os cards, desce a página devagar e devolve o texto de cada um. */
+async function olxLerBusca() {
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.__olxCancelado = false;
+  olxFaixa('Robô OLX: lendo a busca (supervisionado)');
+  for (let i = 0; i < 30 && !document.querySelector('a[data-testid="adcard-link"]') && !olxDetectarBloqueio(); i++) await dorme(500);
+  const bloqueado = olxDetectarBloqueio();
+  if (bloqueado) return { bloqueado };
+  const deslogado = [...(document.querySelector('header') || document.body).querySelectorAll('a,button')].some((e) => /^entrar$/i.test((e.textContent || '').trim()));
+  for (let i = 0; i < 4 && !window.__olxCancelado; i++) { window.scrollBy(0, 700 + Math.random() * 400); await dorme(700 + Math.random() * 900); }
+  const cards = [...document.querySelectorAll('a[data-testid="adcard-link"]')].map((a) => ({ url: a.href, texto: (a.closest('section') || a.parentElement.parentElement || a).innerText }));
+  return { cards, deslogado };
+}
+
+/** Página do anúncio: é de loja? foi removido? */
+async function olxLerAnuncio() {
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.__olxCancelado = false;
+  olxFaixa('Robô OLX: conferindo o anúncio (supervisionado)');
+  await dorme(2500 + Math.random() * 1500);
+  const bloqueado = olxDetectarBloqueio();
+  if (bloqueado) return { bloqueado };
+  const t = document.body.innerText;
+  return {
+    profissional: /loja verificada|acessar perfil da loja|anunciante profissional|concession[áa]ria|revenda/i.test(t),
+    removido: /(n[ãa]o est[áa] mais dispon[íi]vel|foi removido|p[áa]gina n[ãa]o encontrada)/i.test(t.slice(0, 3000)) && !document.querySelector('button.olx-core-button--primary'),
+  };
+}
+
+/** Chat: digita no ritmo de uma pessoa e envia (ou só ensaia). */
+async function olxEscreverEnviar(texto, simular) {
+  // Autocontida (o executeScript serializa só esta função): o corpo fica numa função interna para devolver qualquer exceção.
+  const interno = async () => {
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  const aleat = (a, b) => a + Math.random() * (b - a);
+  window.__olxPasso = 'inicio';
+  window.__olxCancelado = false;
+  olxFaixa(simular ? 'Robô OLX: ENSAIO — digito mas não envio (supervisionado)' : 'Robô OLX: enviando mensagem (supervisionado)');
+
+  let caixa = null;
+  for (let i = 0; i < 40 && !caixa; i++) {
+    const bloqueado = olxDetectarBloqueio();
+    if (bloqueado) return { ok: false, bloqueado };
+    // aviso de novidades da primeira vez: "Próximo" / "Entendi" etc.
+    for (const b of document.querySelectorAll('button')) {
+      if (/^(próximo|entendi|começar|ok)$/i.test((b.textContent || '').trim())) { b.click(); await dorme(600); }
+    }
+    caixa = document.querySelector('textarea[aria-label^="Responder"]');
+    if (!caixa) await dorme(500);
+  }
+  window.__olxPasso = 'caixa achada';
+  if (!caixa) return { ok: false, motivo: 'caixa de mensagem não encontrada' };
+  if (caixa.value && caixa.value.trim()) return { ok: false, motivo: 'a caixa já tinha texto; não mexi' };
+
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+  const poe = (v) => { setter.call(caixa, v); caixa.dispatchEvent(new Event('input', { bubbles: true })); };
+  caixa.scrollIntoView({ block: 'center' });
+  caixa.focus();
+  await dorme(aleat(900, 2200));
+  window.__olxPasso = 'digitando';
+  let digitado = '';
+  for (const ch of texto) {
+    if (window.__olxCancelado) { poe(''); return { ok: false, motivo: 'parado pelo corretor' }; }
+    digitado += ch;
+    poe(digitado);
+    await dorme(aleat(60, 170) + (digitado.length % 17 === 0 ? aleat(250, 700) : 0));
+  }
+  await dorme(aleat(1500, 3500));
+
+  window.__olxPasso = 'procurando botão';
+  // O botão de enviar não tem rótulo: é o último botão habilitado, sem rótulo de mídia, perto da caixa.
+  let area = caixa;
+  for (let i = 0; i < 4 && area.parentElement; i++) area = area.parentElement;
+  const candidatos = [...area.querySelectorAll('button')].filter((b) => !b.disabled && !/Remove audio preview|Opções de mídia/i.test(b.getAttribute('aria-label') || ''));
+  // Confirmado no teste de 30/11/2026: o botão de enviar é o primário com aria-label "Enviar mensagem". O último botão da barra não é ele.
+  const botao = candidatos.find((b) => (b.getAttribute('aria-label') || '') === 'Enviar mensagem') || null;
+  if (!botao) return { ok: false, motivo: 'botão de enviar não encontrado' };
+  const descricao = (botao.getAttribute('aria-label') || '') + '|' + (botao.getAttribute('type') || '') + '|' + (botao.innerHTML || '').replace(/\s+/g, ' ').slice(0, 120);
+
+  // Diagnóstico (só local): lista dos candidatos e o HTML da área da caixa, para calibrar a escolha do botão.
+  const diagnostico = JSON.stringify({
+    escolhido: descricao,
+    candidatos: candidatos.map((b) => ({ aria: b.getAttribute('aria-label') || '', tipo: b.getAttribute('type') || '', html: (b.innerHTML || '').replace(/\s+/g, ' ').slice(0, 160) })),
+    area: (area.outerHTML || '').replace(/\s+/g, ' ').slice(0, 8000),
+  });
+
+  if (simular) {
+    botao.style.outline = '3px solid #dc2626';
+    await dorme(4000);
+    poe('');
+    return { ok: true, simulado: true, botao: descricao, diagnostico };
+  }
+  botao.click();
+  await dorme(2500);
+  const caixaLimpa = !(caixa.value || '').trim();
+  const aparece = document.body.innerText.includes(texto.slice(0, 30));
+  if (caixaLimpa && aparece) return { ok: true, simulado: false, botao: descricao, diagnostico };
+  return { ok: false, motivo: caixaLimpa ? 'não vi a mensagem no chat depois de enviar' : 'a mensagem continuou na caixa (o botão pode não ser o de enviar)', botao: descricao, diagnostico };
+  };
+  try {
+    return await interno();
+  } catch (e) {
+    return { ok: false, motivo: `exceção no script: ${String((e && e.message) || e).slice(0, 160)} (passo: ${window.__olxPasso || '?'})` };
+  }
+}
+
+/** Chat: texto só da conversa aberta (sem a lista lateral, que traria respostas de outras conversas). */
+async function olxLerConversa() {
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.__olxCancelado = false;
+  olxFaixa('Robô OLX: conferindo respostas (supervisionado)');
+  let caixa = null;
+  for (let i = 0; i < 24 && !caixa; i++) {
+    const bloqueado = olxDetectarBloqueio();
+    if (bloqueado) return { bloqueado };
+    caixa = document.querySelector('textarea[aria-label^="Responder"]');
+    if (!caixa) await dorme(500);
+  }
+  if (!caixa) return { texto: '' };
+  await dorme(1500 + Math.random() * 1500);
+  let raiz = caixa;
+  while (raiz.parentElement && !raiz.parentElement.querySelector('input[placeholder^="Busque por produto"]')) raiz = raiz.parentElement;
+  return { texto: raiz.innerText.slice(0, 20000) };
+}

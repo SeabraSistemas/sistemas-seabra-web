@@ -1,0 +1,113 @@
+import { atualizarEstado, atualizarLeads, lerConfig } from '@/lib/olx/armazem';
+import { aplicarRegras } from '@/lib/olx/filtro';
+import { expirarSemResposta } from '@/lib/olx/funil';
+import { parseCard } from '@/lib/olx/leitura';
+import { detectarResposta } from '@/lib/olx/resposta';
+import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
+import type { Lead } from '@/lib/olx/tipos';
+
+/** Aplica no funil e no estado de UM cliente o que a extensão dele trouxe de volta de uma tarefa. */
+
+export async function registrarPresenca(clienteId: string, versao: string | null, agora = Date.now()) {
+  await atualizarEstado(clienteId, (e) => ({ ...e, extensaoVistaEm: agora, extensaoVersao: versao ?? e.extensaoVersao }));
+}
+
+/** Cards lidos de uma página de busca → leads novos (fila ou ignorado). */
+export async function aplicarBusca(clienteId: string, buscaId: string, cards: { url: string; texto: string }[], agora = Date.now()) {
+  const cfg = await lerConfig(clienteId);
+  const busca = cfg.buscas.find((b) => b.id === buscaId);
+  if (!busca) return { novos: 0, aFila: 0 };
+  const anuncios = cards.slice(0, 200).map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
+  const r = await atualizarLeads(
+    clienteId,
+    (leads) => {
+      const ids = new Set(leads.map((l) => l.id));
+      const extra: Lead[] = [];
+      let aFila = 0;
+      for (const a of anuncios) {
+        if (ids.has(a.id)) continue;
+        ids.add(a.id);
+        const v = aplicarRegras(a, busca.regras, agora);
+        if (v.ok) aFila++;
+        extra.push({ id: a.id, url: a.url, titulo: a.titulo, preco: a.preco, cidade: a.cidade, buscaId, status: v.ok ? 'fila' : 'ignorado', motivo: v.motivo, encontradoEm: agora, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
+      }
+      return { leads: [...leads, ...extra], resultado: { novos: extra.length, aFila } };
+    },
+    agora,
+  );
+  await atualizarEstado(clienteId, (e) => ({ ...e, ultimaBuscaEm: { ...e.ultimaBuscaEm, [buscaId]: agora }, ultimaExecucao: agora, ultimaAcao: 'buscar', extensaoVistaEm: agora, ultimoErro: null }));
+  return r;
+}
+
+export interface ResultadoEnvio {
+  leadId: string;
+  ok: boolean;
+  /** Ensaio: digitou mas não apertou enviar. */
+  simulado: boolean;
+  texto?: string;
+  motivo?: string;
+  /** Não adianta tentar de novo (anúncio removido, vendedor profissional). */
+  definitivo?: boolean;
+}
+
+export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora = Date.now(), sorteio: () => number = Math.random) {
+  const cfg = await lerConfig(clienteId);
+  await atualizarLeads(
+    clienteId,
+    (leads) => ({
+      leads: leads.map((l) => {
+        if (l.id !== r.leadId || l.status !== 'fila') return l;
+        if (r.ok) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: r.texto ?? null, real: !r.simulado, tentativas: l.tentativas + 1, motivo: r.simulado ? 'ensaio: não apertei enviar' : null };
+        const falhas = l.tentativas + 1;
+        const status = r.definitivo ? ('descartado' as const) : falhas >= 2 ? ('erro' as const) : ('fila' as const);
+        return { ...l, status, motivo: r.motivo ?? 'falha ao enviar', tentativas: falhas };
+      }),
+      resultado: null,
+    }),
+    agora,
+  );
+  // O intervalo até o próximo envio conta também depois de um ensaio, para o ritmo ser o mesmo do envio de verdade.
+  const proximo = r.ok ? agora + sortearIntervaloMs(cfg.ritmo, sorteio) : agora + 2 * 60_000;
+  await atualizarEstado(clienteId, (e) => ({
+    ...e,
+    envios: r.ok && !r.simulado ? podarEnvios([...e.envios, agora], agora) : e.envios,
+    proximoEnvioApos: proximo,
+    ultimaExecucao: agora,
+    ultimaAcao: 'enviar',
+    extensaoVistaEm: agora,
+    ultimoErro: r.ok ? null : e.ultimoErro,
+  }));
+}
+
+/** Texto de cada conversa lida → quem respondeu. Devolve os títulos para o aviso ao corretor. */
+export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string }[], agora = Date.now()): Promise<{ respondeu: { leadId: string; titulo: string }[]; expirados: number }> {
+  const cfg = await lerConfig(clienteId);
+  const porId = new Map(itens.map((i) => [i.leadId, String(i.texto).slice(0, 20_000)]));
+  let respondeu: { leadId: string; titulo: string }[] = [];
+  const expirados = await atualizarLeads(
+    clienteId,
+    (leads) => {
+      respondeu = []; // a função pode rodar de novo se houver conflito na gravação
+      const depois = leads.map((l) => {
+        if (l.status !== 'enviado' || !l.real || !porId.has(l.id)) return l;
+        const resp = detectarResposta(porId.get(l.id) as string, l.mensagem, l.titulo);
+        if (resp) respondeu.push({ leadId: l.id, titulo: l.titulo });
+        return { ...l, ultimaVerificacaoEm: agora, ...(resp ? { status: 'respondeu' as const, respondeuEm: agora, motivo: null } : {}) };
+      });
+      const exp = expirarSemResposta(depois, agora, cfg.monitoramento.diasMonitorar);
+      return { leads: exp.leads, resultado: exp.expirados };
+    },
+    agora,
+  );
+  await atualizarEstado(clienteId, (e) => ({ ...e, ultimoMonitorEm: agora, ultimaExecucao: agora, ultimaAcao: 'monitorar', extensaoVistaEm: agora }));
+  return { respondeu, expirados };
+}
+
+/** OLX bloqueou ou pediu verificação: para por 6 h e deixa o aviso no painel. Nunca tenta contornar. */
+export async function aplicarAlerta(clienteId: string, motivo: string, agora = Date.now()) {
+  await atualizarEstado(clienteId, (e) => ({ ...e, pausadoAte: agora + 6 * 3_600_000, ultimoErro: `${motivo} — pausei por 6 horas. Confira no navegador antes de retomar.`, sessao: /verifica|captcha/i.test(motivo) ? 'verificacao' : e.sessao, ultimaExecucao: agora, extensaoVistaEm: agora }));
+}
+
+export async function aplicarSessao(clienteId: string, logado: boolean, agora = Date.now()) {
+  await atualizarEstado(clienteId, (e) => ({ ...e, sessao: logado ? 'ok' : 'expirada', extensaoVistaEm: agora, ...(logado ? {} : { ultimoErro: 'Você não está logado na OLX neste navegador.' }) }));
+}

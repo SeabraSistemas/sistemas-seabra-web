@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui; width: 320px; padding: 14px; margin: 0; color: #18181b; }
+  h3 { margin: 0 0 2px; font-size: 16px; }
+  .sub { margin: 0 0 12px; color: #71717a; font-size: 12px; text-align: justify; hyphens: auto; }
+  label { display: block; margin: 8px 0 3px; font-weight: 600; font-size: 12px; }
+  input[type=email], input[type=password], input[type=text] { width: 100%; box-sizing: border-box; padding: 7px; border: 1px solid #d4d4d8; border-radius: 6px; }
+  button { margin: 10px 6px 0 0; padding: 7px 12px; border-radius: 6px; border: 1px solid #d4d4d8; background: #fff; cursor: pointer; }
+  button.primario { background: #18181b; color: #fff; border-color: #18181b; }
+  #status { margin-top: 12px; color: #3f3f46; font-size: 12px; text-align: justify; }
+  #erro { margin-top: 8px; color: #b91c1c; font-size: 12px; }
+  .ok { padding: 8px; border-radius: 6px; background: #ecfdf5; color: #065f46; }
+  details { margin-top: 12px; color: #71717a; font-size: 12px; }
+  .oculto { display: none; }
+</style>
+<h3>Prospecção OLX</h3>
+<p class="sub">O robô trabalha neste Chrome, com a sua conta da OLX. Entre com o e-mail e a senha do painel.</p>
+
+<div id="fora">
+  <label for="email">E-mail do painel</label><input id="email" type="email" autocomplete="username">
+  <label for="senha">Senha do painel</label><input id="senha" type="password" autocomplete="current-password">
+  <button id="entrar" class="primario">Entrar</button>
+  <div id="erro"></div>
+</div>
+
+<div id="dentro" class="oculto">
+  <div class="ok">Conectada: <strong id="nome"></strong></div>
+  <label><input id="ativo" type="checkbox"> Trabalhando (roda sozinha a cada minuto)</label>
+  <button id="agora">Rodar agora</button><button id="sair">Desconectar</button>
+</div>
+
+<div id="status"></div>
+<details>
+  <summary>Avançado</summary>
+  <label for="servidor">Endereço do painel</label><input id="servidor" type="text">
+  <button id="salvarServidor">Salvar endereço</button>
+</details>
+<script src="popup.js"></script>
+</html>

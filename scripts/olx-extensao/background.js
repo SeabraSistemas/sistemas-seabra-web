@@ -1,0 +1,219 @@
+/**
+ * Service worker da extensão. A cada minuto pergunta ao site (/olx/api/ext/tarefa) o que fazer, abre uma
+ * janela do Chrome visível, executa a tarefa e devolve o resultado. Ritmo, tetos e horário vêm do site.
+ *
+ * O cliente entra pelo ícone da extensão com o e-mail e a senha do painel; o site devolve um código que fica
+ * só aqui (chrome.storage) e identifica o cliente em cada chamada. A senha da OLX nunca passa pela extensão.
+ *
+ * Não esconde nada: janela visível, faixa azul "supervisionado" e botão Parar. Se a OLX bloquear ou pedir
+ * verificação, a extensão avisa e o site pausa por 6 horas. Não há tentativa de contornar.
+ */
+importScripts('paginas.js');
+try { importScripts('local.js'); } catch { /* sem arquivo local: usa o site */ }
+
+const SITE = 'https://www.sistemaseabra.com.br';
+const PADRAO = { servidor: self.OLX_URL_LOCAL || SITE, codigo: '', ativo: true };
+const VERSAO = chrome.runtime.getManifest().version;
+let ocupado = false;
+
+const cfg = async () => ({ ...PADRAO, ...(await chrome.storage.local.get(['servidor', 'codigo', 'ativo'])) });
+const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+const aleat = (a, b) => a + Math.random() * (b - a);
+const status = (s) => chrome.storage.local.set({ status: { texto: s, em: Date.now() } });
+
+class Desconectada extends Error {}
+
+async function api(caminho, opcoes = {}) {
+  const c = await cfg();
+  const r = await fetch(`${c.servidor.replace(/\/$/, '')}/olx/api/ext/${caminho}`, { ...opcoes, headers: { Authorization: `Bearer ${c.codigo}`, 'Content-Type': 'application/json', 'x-olx-versao': VERSAO } });
+  if (r.status === 401) throw new Desconectada('desconectada');
+  if (!r.ok) throw new Error(`o site respondeu ${r.status}`);
+  return r.json();
+}
+const enviarResultado = (corpo) => api('resultado', { method: 'POST', body: JSON.stringify(corpo) });
+
+function avisar(titulo, mensagem, fixo = false) {
+  chrome.notifications.create({ type: 'basic', iconUrl: 'icone.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 });
+}
+
+/** Abre uma janela visível (não uma aba escondida: abas de fundo têm os temporizadores travados e a digitação ficaria lenta). */
+async function comJanela(url, trabalho) {
+  const janela = await chrome.windows.create({ url, type: 'popup', width: 520, height: 820, focused: true });
+  const aba = janela.tabs[0];
+  try {
+    await new Promise((resolve, reject) => {
+      const limite = setTimeout(() => reject(new Error('a página demorou para carregar')), 45000);
+      const ouvinte = (id, info) => {
+        if (id === aba.id && info.status === 'complete') { clearTimeout(limite); chrome.tabs.onUpdated.removeListener(ouvinte); resolve(); }
+      };
+      chrome.tabs.onUpdated.addListener(ouvinte);
+      chrome.tabs.get(aba.id).then((t) => { if (t.status === 'complete') ouvinte(aba.id, { status: 'complete' }); });
+    });
+    return await trabalho(aba.id);
+  } finally {
+    chrome.windows.remove(janela.id).catch(() => {});
+  }
+}
+
+/** Espera a aba ficar "complete" e sem novas navegações por `quietoMs` (o chat da OLX redireciona depois de carregar). */
+async function assentar(tabId, quietoMs = 2500) {
+  let ultimaUrl = '';
+  let desde = Date.now();
+  for (let i = 0; i < 40; i++) {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return;
+    const chave = `${t.status}|${t.url}`;
+    if (chave !== ultimaUrl) { ultimaUrl = chave; desde = Date.now(); }
+    if (t.status === 'complete' && Date.now() - desde >= quietoMs) return;
+    await dorme(500);
+  }
+}
+
+/** Roda a função na página; se a página navegar no meio (resultado vazio ou erro), espera assentar e tenta de novo. */
+async function rodar(tabId, func, args = [], tentativas = 3) {
+  let erro = '';
+  for (let i = 0; i < tentativas; i++) {
+    await assentar(tabId);
+    try {
+      // As funções de paginas.js se chamam entre si (olxFaixa, olxDetectarBloqueio…): injeta o arquivo inteiro antes,
+      // porque o executeScript com `func` leva só aquela função para a página.
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['paginas.js'] });
+      const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+      if (r?.result !== undefined && r?.result !== null) return r.result;
+      erro = r?.error ? `erro no script: ${JSON.stringify(r.error).slice(0, 220)}` : 'a página não devolveu resultado (navegou no meio?)';
+    } catch (e) {
+      erro = String(e?.message || e).slice(0, 160);
+    }
+    await dorme(1500);
+  }
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  // "Foto" da página no momento da falha, para diagnóstico (só leitura).
+  let foto = '';
+  try {
+    const [p] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => JSON.stringify({
+        titulo: document.title,
+        url: location.href.slice(0, 100),
+        estado: document.readyState,
+        caixa: !!document.querySelector('textarea[aria-label^="Responder"]'),
+        textareas: [...document.querySelectorAll('textarea')].map((x) => x.getAttribute('aria-label') || x.placeholder || '?').slice(0, 4),
+        largura: innerWidth,
+        passo: window.__olxPasso || null,
+        texto: (document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 220),
+      }),
+    });
+    foto = p?.error ? `foto com erro: ${JSON.stringify(p.error).slice(0, 120)}` : String(p?.result ?? 'foto vazia');
+  } catch (e) { foto = `foto falhou: ${String(e?.message || e).slice(0, 120)}`; }
+  return { ok: false, motivo: `${erro} | url: ${(t?.url || '?').slice(0, 100)} | status: ${t?.status || '?'} | foto: ${foto}` };
+}
+
+async function bloqueio(motivo) {
+  await enviarResultado({ tipo: 'alerta', motivo: `A OLX respondeu "${motivo}"` });
+  avisar('Prospecção OLX parou', `A OLX bloqueou ou pediu verificação ("${motivo}"). Conferir no navegador antes de retomar.`, true);
+  await status(`parado: ${motivo}`);
+}
+
+async function tarefaBuscar(t) {
+  let total = 0;
+  for (const url of t.urls) {
+    const r = await comJanela(url, (id) => rodar(id, olxLerBusca));
+    if (!r) throw new Error('não consegui ler a busca');
+    if (r.bloqueado) return bloqueio(r.bloqueado);
+    if (r.deslogado) { await enviarResultado({ tipo: 'sessao', logado: false }); avisar('Prospecção OLX', 'Você não está logado na OLX neste Chrome.', true); }
+    const res = await enviarResultado({ tipo: 'buscar', buscaId: t.buscaId, cards: r.cards });
+    total += r.cards.length;
+    await status(`busca "${t.nome}": ${r.cards.length} cards, ${res.novos ?? 0} novos, ${res.aFila ?? 0} na fila`);
+    await dorme(aleat(6000, 15000));
+  }
+  return total;
+}
+
+async function tarefaEnviar(t) {
+  if (t.exigirParticular) {
+    const a = await comJanela(t.anuncioUrl, (id) => rodar(id, olxLerAnuncio));
+    if (a?.bloqueado) return bloqueio(a.bloqueado);
+    if (a?.removido) return enviarResultado({ tipo: 'enviar', leadId: t.leadId, ok: false, simulado: t.simular, motivo: 'anúncio removido', definitivo: true });
+    if (a?.profissional) return enviarResultado({ tipo: 'enviar', leadId: t.leadId, ok: false, simulado: t.simular, motivo: 'vendedor profissional', definitivo: true });
+    await dorme(aleat(3000, 8000));
+  }
+  const r = await comJanela(t.chatUrl, (id) => rodar(id, olxEscreverEnviar, [t.texto, t.simular], t.simular ? 3 : 1)); // envio real: nunca repete (evita mensagem em dobro)
+  if (r?.bloqueado) return bloqueio(r.bloqueado);
+  await enviarResultado({ tipo: 'enviar', leadId: t.leadId, ok: r?.ok === true, simulado: t.simular, texto: t.texto, diagnostico: r?.diagnostico, motivo: r?.motivo || (r ? '' : 'sem resposta da página') });
+  await chrome.storage.local.set({ ultimoBotao: r?.botao || null });
+  await status(r?.ok ? (t.simular ? `ensaio: digitei "${t.titulo.slice(0, 40)}" sem enviar` : `enviado: ${t.titulo.slice(0, 40)}`) : `falhou: ${r?.motivo || 'sem detalhe'}`);
+}
+
+async function tarefaMonitorar(t) {
+  const itens = [];
+  for (const alvo of t.alvos) {
+    const r = await comJanela(alvo.chatUrl, (id) => rodar(id, olxLerConversa));
+    if (r?.bloqueado) return bloqueio(r.bloqueado);
+    itens.push({ leadId: alvo.leadId, texto: r?.texto || '' });
+    await dorme(aleat(5000, 12000));
+  }
+  const res = await enviarResultado({ tipo: 'monitorar', itens });
+  for (const x of res.respondeu || []) avisar('Respondeu na OLX', `${x.titulo} — assuma a conversa.`, true);
+  await status(`chat: ${t.alvos.length} conferido(s), ${(res.respondeu || []).length} resposta(s)`);
+}
+
+/** Autoatualização: se o manifest.json em disco tem versão diferente da que está carregada, recarrega a extensão.
+ * Assim eu mudo os arquivos e subo a versão no manifest; o corretor não precisa clicar em "recarregar". */
+async function atualizarSePreciso() {
+  try {
+    const r = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    const emDisco = (await r.json()).version;
+    if (emDisco && emDisco !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+  } catch { /* sem acesso ao disco: segue com a versão carregada */ }
+}
+
+/** Uma vez por dia, no máximo: avisa que há versão nova da extensão para baixar no painel. */
+async function avisarVersao(minima, atual) {
+  const menor = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+  if (!atual || !menor(VERSAO, atual)) return;
+  const { avisoVersaoEm } = await chrome.storage.local.get('avisoVersaoEm');
+  const urgente = Boolean(minima) && menor(VERSAO, minima);
+  if (avisoVersaoEm && Date.now() - avisoVersaoEm < (urgente ? 3_600_000 : 86_400_000)) return;
+  await chrome.storage.local.set({ avisoVersaoEm: Date.now() });
+  avisar('Prospecção OLX: versão nova', `Baixe a versão ${atual} na aba Extensão do painel e carregue de novo no Chrome.`, urgente);
+}
+
+async function tick(forcar = false) {
+  if (ocupado) return;
+  await atualizarSePreciso();
+  const c = await cfg();
+  if (!c.codigo || (!c.ativo && !forcar)) return;
+  const { frio } = await chrome.storage.local.get('frio');
+  if (frio && Date.now() < frio) return;
+  ocupado = true;
+  try {
+    const { tarefa, versaoMinima, versaoAtual } = await api('tarefa');
+    await avisarVersao(versaoMinima, versaoAtual);
+    if (tarefa.tipo === 'nada') { await status(`aguardando: ${tarefa.motivo}`); return; }
+    await dorme(aleat(3000, 12000)); // não começa sempre no segundo exato do alarme
+    if (tarefa.tipo === 'buscar') await tarefaBuscar(tarefa);
+    else if (tarefa.tipo === 'enviar') await tarefaEnviar(tarefa);
+    else if (tarefa.tipo === 'monitorar') await tarefaMonitorar(tarefa);
+  } catch (e) {
+    if (e instanceof Desconectada) {
+      // Código recusado (pareou em outro Chrome, senha trocada pelo administrador, conta bloqueada): para e pede para entrar de novo.
+      await chrome.storage.local.set({ codigo: '' });
+      await status('desconectada: clique no ícone e entre de novo');
+      avisar('Prospecção OLX desconectada', 'Clique no ícone da extensão e entre de novo com o e-mail e a senha do painel.', true);
+    } else {
+      await status(`erro: ${e.message}`);
+      await chrome.storage.local.set({ frio: Date.now() + 5 * 60_000 }); // depois de um erro, espera 5 min
+    }
+  } finally {
+    ocupado = false;
+  }
+}
+
+chrome.alarms.create('tick', { periodInMinutes: 1 });
+chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') tick(); });
+chrome.runtime.onMessage.addListener((m) => {
+  if (m?.parar) chrome.storage.local.set({ ativo: false }).then(() => status('parado pelo corretor (botão Parar)'));
+  if (m?.rodarAgora) tick(true);
+});
+
