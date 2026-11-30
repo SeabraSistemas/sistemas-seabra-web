@@ -37,7 +37,7 @@ async function garantirAdmin(agora: number): Promise<Cliente> {
   const atual = await r.clientePorId(ADMIN_ID);
   const admin: Cliente = atual
     ? { ...atual, email: adminEmail(), papel: 'admin', ativo: true }
-    : { id: ADMIN_ID, email: adminEmail(), nome: 'Felipe (administrador)', papel: 'admin', ativo: true, ativoAte: null, senhaHash: null, geracao: 1, extTokenHash: null, notas: '', criadoEm: agora, ultimoLoginEm: null };
+    : { id: ADMIN_ID, email: adminEmail(), nome: 'Felipe (administrador)', papel: 'admin', ativo: true, ativoAte: null, senhaHash: null, geracao: 1, extTokenHash: null, notas: '', criadoEm: agora, ultimoLoginEm: null, telegramChatId: null, telegramNome: null };
   return admin;
 }
 
@@ -109,6 +109,8 @@ export async function criarCliente(dados: { nome: string; email: string; ativoAt
     notas: dados.notas.slice(0, 1000),
     criadoEm: agora,
     ultimoLoginEm: null,
+    telegramChatId: null,
+    telegramNome: null,
   };
   await repo().salvarCliente(cliente);
   return { cliente, senha };

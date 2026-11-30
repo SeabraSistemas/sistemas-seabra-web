@@ -9,7 +9,7 @@ import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
 import { expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
-import { podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
+import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { proximaTarefa } from '@/lib/olx/tarefa';
@@ -76,11 +76,20 @@ test('mensagem: variáveis, opções sorteadas e variáveis erradas', () => {
 });
 
 test('ritmo: janela, dias, tetos e intervalo', () => {
-  const r = configPadrao().ritmo; // 9h–19h, seg–sáb, 15/dia, 4/hora
+  const r = configPadrao().ritmo; // 7h–17h, seg–sáb, 15/dia, 4/hora
   assert.deepEqual(podeEnviar(AGORA, r, [], 0), { ok: true, motivo: null });
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 11, 0), r, [], 0).motivo!, /janela/, '08:00 de Brasília');
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 22, 0), r, [], 0).motivo!, /janela/, '19:00 já é fora');
-  assert.match(podeEnviar(Date.UTC(2026, 10, 29, 18, 0), r, [], 0).motivo!, /dia de envio/, 'domingo');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 9, 59), r, [], 0).motivo!, /horário/, '06:59 de Brasília');
+  assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 10, 0), r, [], 0).ok, true, '07:00 já pode');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 20, 0), r, [], 0).motivo!, /horário/, '17:00 já é fora');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 29, 18, 0), r, [], 0).motivo!, /dia de trabalho/, 'domingo');
+  // A configuração nunca passa do horário de gente, nem gravada torta nem montada à mão
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 21, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /7h às 17h/, '18:00 com janela 0h–24h');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 8, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /horário/, '05:00 com janela 0h–24h');
+  assert.deepEqual(janela({ ...r, horaInicio: 3, horaFim: 23 }), { inicio: 7, fim: 17 });
+  assert.deepEqual(janela({ ...r, horaInicio: 9, horaFim: 12 }), { inicio: 9, fim: 12 }, 'estreitar pode');
+  const n = normalizarConfig({ ritmo: { horaInicio: 5, horaFim: 22 } }).ritmo;
+  assert.deepEqual([n.horaInicio, n.horaFim], [7, 17], 'gravar 5h–22h vira 7h–17h');
+  assert.equal(foraDoExpediente(AGORA, r), null);
   assert.match(podeEnviar(AGORA, r, [AGORA - 50 * 60_000, AGORA - 40 * 60_000, AGORA - 30 * 60_000, AGORA - 20 * 60_000], 0).motivo!, /hora/);
   const dia = Array.from({ length: 15 }, (_, i) => Date.UTC(2026, 10, 27, 12, i)); // 09:00… do mesmo dia
   assert.match(podeEnviar(AGORA, r, dia, 0).motivo!, /dia/);
@@ -195,20 +204,28 @@ test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', ()
     assert.match(t.texto, / em Joinville\./, '{cidade} sem o bairro');
   }
 
-  // fora da janela de horário: não envia, cai para a busca vencida
-  const noite = Date.UTC(2026, 10, 27, 23, 30);
-  const b = proximaTarefa(cfg, [fila], est, noite);
+  // fora do horário de gente o robô não faz NADA: nem busca, nem envio, nem olhar o chat
+  const enviado = lead({ id: '222222', status: 'enviado', real: true });
+  const noite = Date.UTC(2026, 10, 27, 23, 30); // 20:30 de Brasília
+  for (const quando of [noite, Date.UTC(2026, 10, 27, 20, 0) /* 17:00 */, Date.UTC(2026, 10, 27, 9, 30) /* 06:30 */]) {
+    const t2 = proximaTarefa({ ...cfg, ritmo: { ...cfg.ritmo, horaInicio: 0, horaFim: 24 } }, [fila, enviado], est, quando);
+    assert.equal(t2.tipo, 'nada');
+    if (t2.tipo === 'nada') assert.match(t2.motivo, /horário/);
+  }
+  assert.equal(proximaTarefa(cfg, [fila, enviado], est, Date.UTC(2026, 10, 29, 18, 0)).tipo, 'nada', 'domingo não está nos dias');
+
+  // dentro do horário, sem poder enviar ainda (intervalo): cai para a busca vencida
+  const b = proximaTarefa(cfg, [fila], { ...est, proximoEnvioApos: AGORA + 60_000 }, AGORA);
   assert.equal(b.tipo, 'buscar');
   if (b.tipo === 'buscar') {
     assert.equal(b.urls.length, 2);
     assert.match(b.urls[1], /o=2/);
   }
   // busca recente + nada vencido
-  assert.ok(nada(proximaTarefa(cfg, [], { ...est, ultimaBuscaEm: { b1: noite - 5 * 60_000 } }, noite)));
+  assert.ok(nada(proximaTarefa(cfg, [], { ...est, ultimaBuscaEm: { b1: AGORA - 5 * 60_000 } }, AGORA)));
   // monitor vence antes da busca; só olha enviados DE VERDADE
-  const enviado = lead({ id: '222222', status: 'enviado', real: true });
-  assert.equal(proximaTarefa(cfg, [enviado], { ...est, ultimoMonitorEm: noite - 31 * 60_000 }, noite).tipo, 'monitorar');
-  assert.notEqual(proximaTarefa(cfg, [lead({ id: '3', status: 'enviado', real: false })], { ...est, ultimoMonitorEm: 0 }, noite).tipo, 'monitorar');
+  assert.equal(proximaTarefa(cfg, [enviado], { ...est, ultimoMonitorEm: AGORA - 31 * 60_000 }, AGORA).tipo, 'monitorar');
+  assert.notEqual(proximaTarefa(cfg, [lead({ id: '3', status: 'enviado', real: false })], { ...est, ultimoMonitorEm: 0 }, AGORA).tipo, 'monitorar');
   // intervalo entre envios
   assert.notEqual(proximaTarefa(cfg, [fila], { ...est, proximoEnvioApos: AGORA + 60_000 }, AGORA).tipo, 'enviar');
 });
@@ -238,12 +255,17 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, real: true, mensagem: MSG } : x)), resultado: null }));
   const m = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: `Super Auto\n09:40\nPode vir ver sim\nVocê\n09:12\n${MSG}` }], AGORA + 3_600_000);
   assert.deepEqual(m.respondeu.map((x) => x.leadId), ['1000001']);
+  assert.deepEqual([m.respondeu[0].url, m.respondeu[0].preco], ['https://sc.olx.com.br/a/carro-teste-1000001', 100000], 'o aviso leva o link e o preço');
   l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
   assert.equal(l.status, 'respondeu');
 
   await ap.aplicarAlerta(C, 'A OLX bloqueou o acesso', AGORA);
   assert.ok((await a.lerEstadoRobo(C)).pausadoAte >= AGORA + 6 * 3_600_000);
   assert.match((await a.lerEstadoRobo(C)).ultimoErro!, /6 horas/);
+
+  assert.equal((await ap.aplicarSessao(C, false, AGORA)).caiu, true, 'saiu da OLX: avisa');
+  assert.equal((await ap.aplicarSessao(C, false, AGORA)).caiu, false, 'avisa uma vez só');
+  assert.equal((await ap.aplicarSessao(C, true, AGORA)).caiu, false);
   a.usarRepo(null);
 });
 
@@ -370,4 +392,94 @@ test('contas: cliente entra com a senha dele; bloqueado não entra; administrado
   assert.equal(versaoMenor('0.1.5', '0.2.0'), true);
   assert.equal(versaoMenor('0.10.0', '0.9.9'), false);
   a.usarRepo(null);
+});
+
+test('telegram: link assinado liga o chat, aviso chega com botão, /parar e bot bloqueado desligam', async () => {
+  process.env.OLX_SESSION_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres!!';
+  delete process.env.OLX_TELEGRAM_TOKEN;
+  const a = await import('@/lib/olx/armazem');
+  const tg = await import('@/lib/olx/telegram');
+  const contas = await import('@/lib/olx/contas');
+  const repo = new RepoMemoria();
+  a.usarRepo(repo);
+  tg.esquecerBot();
+  const chamadas: { metodo: string; corpo: Record<string, unknown> }[] = [];
+  let bloqueado = false;
+  const fetchOriginal = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const metodo = String(url).split('/').pop() as string;
+    const corpo = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    chamadas.push({ metodo, corpo });
+    if (metodo === 'getMe') return new Response(JSON.stringify({ ok: true, result: { username: 'seabra_teste_bot', is_bot: true } }));
+    if (metodo === 'sendMessage' && bloqueado) return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
+    return new Response(JSON.stringify({ ok: true, result: true }));
+  }) as typeof fetch;
+  const ultimoTexto = () => String(chamadas.filter((c) => c.metodo === 'sendMessage').at(-1)?.corpo.text ?? '');
+  try {
+    assert.equal(await tg.botConfigurado(AGORA), null, 'sem bot configurado');
+    const TOKEN = `123456:${'a'.repeat(35)}`;
+    assert.equal((await tg.configurarBot('abc', 'https://x', AGORA)).ok, false, 'token sem cara de token');
+    assert.equal((await tg.configurarBot(TOKEN, 'http://localhost:3000', AGORA)).ok, false, 'webhook só em https');
+    assert.deepEqual(await tg.configurarBot(TOKEN, 'https://www.sistemaseabra.com.br', AGORA), { ok: true, usuario: 'seabra_teste_bot' });
+    const hook = chamadas.find((c) => c.metodo === 'setWebhook') as { corpo: Record<string, unknown> };
+    assert.equal(hook.corpo.url, 'https://www.sistemaseabra.com.br/olx/api/telegram');
+    assert.equal(tg.webhookAutentico(hook.corpo.secret_token as string), true);
+    assert.equal(tg.webhookAutentico('outro'), false);
+    assert.equal(tg.webhookAutentico(null), false);
+    assert.equal((await tg.botConfigurado(AGORA))?.usuario, 'seabra_teste_bot');
+
+    const { cliente } = await contas.criarCliente({ nome: 'Corretor <Zé>', email: 'tg@exemplo.com', ativoAte: null, notas: '' }, AGORA);
+    const link = tg.linkLigacao({ usuario: 'seabra_teste_bot' }, cliente.id, AGORA) as string;
+    assert.match(link, /^https:\/\/t\.me\/seabra_teste_bot\?start=[A-Za-z0-9_-]{1,64}$/);
+    const codigo = link.split('start=')[1];
+    assert.equal(tg.lerCodigoLigacao(codigo, AGORA), cliente.id);
+    assert.equal(tg.lerCodigoLigacao(codigo, AGORA + 3 * H), null, 'vence em 2 horas');
+    assert.equal(tg.lerCodigoLigacao(codigo.replace(/.$/, (x) => (x === 'a' ? 'b' : 'a')), AGORA), null, 'assinatura mexida não vale');
+    assert.equal(tg.lerCodigoLigacao(`admin-${codigo.split('-').slice(-2).join('-')}`, AGORA), null, 'não dá para trocar o cliente do link');
+
+    const msg = (texto: string, chat = 555) => ({ message: { text: texto, chat: { id: chat, type: 'private' }, from: { first_name: 'Zé', last_name: 'Corretor' } } });
+    await tg.processarAtualizacao(msg(`/start ${codigo}`), AGORA);
+    let c = (await repo.clientePorId(cliente.id)) as NonNullable<Awaited<ReturnType<typeof repo.clientePorId>>>;
+    assert.deepEqual([c.telegramChatId, c.telegramNome], ['555', 'Zé Corretor']);
+    assert.match(ultimoTexto(), /^Pronto, Zé\./);
+
+    await repo.salvarCliente({ ...cliente, ultimoLoginEm: AGORA });
+    assert.equal((await repo.clientePorId(cliente.id))?.telegramChatId, '555', 'salvar o cliente (login, senha) não apaga o Telegram');
+
+    await tg.processarAtualizacao(msg(`/start ${codigo}`, 777), AGORA + 3 * H);
+    assert.match(ultimoTexto(), /venceu/);
+    await tg.processarAtualizacao(msg('oi'), AGORA);
+    assert.match(ultimoTexto(), /Minha conta/, 'qualquer outra coisa recebe a ajuda');
+    const antes = chamadas.length;
+    await tg.processarAtualizacao({ message: { text: `/start ${codigo}`, chat: { id: -100, type: 'group' } } }, AGORA);
+    assert.equal(chamadas.length, antes, 'grupo é ignorado');
+
+    c = (await repo.clientePorId(cliente.id)) as typeof c;
+    const av = tg.avisoResposta(c, { leadId: '1557149342', titulo: 'Hilux <SRX> & cia', url: 'https://sc.olx.com.br/a/hilux-1557149342', preco: 189900, cidade: 'Joinville, Centro' });
+    assert.match(av.texto, /Hilux &lt;SRX&gt; &amp; cia/);
+    assert.match(av.texto, /R\$ 189\.900 · Joinville\n/);
+    assert.match(av.texto, /Corretor &lt;Zé&gt;/);
+    assert.equal(av.botoes[0][0].url, 'https://chat.olx.com.br/?list-id=1557149342');
+    assert.equal(av.botoes[1][0].url, 'https://sc.olx.com.br/a/hilux-1557149342');
+    assert.equal(tg.avisoResposta(c, { leadId: '1', titulo: 't', url: 'javascript:alert(1)', preco: null, cidade: '' }).botoes.length, 1, 'link estranho não vira botão');
+    assert.deepEqual(await tg.avisar(c, av.texto, av.botoes), { ok: true });
+    const enviado = chamadas.filter((x) => x.metodo === 'sendMessage').at(-1)?.corpo as Record<string, unknown>;
+    assert.equal(enviado.chat_id, '555');
+    assert.equal(enviado.parse_mode, 'HTML');
+
+    await tg.processarAtualizacao(msg('/parar'), AGORA);
+    assert.equal((await repo.clientePorId(cliente.id))?.telegramChatId, null, '/parar desliga');
+    assert.match(ultimoTexto(), /Desliguei/);
+
+    await repo.definirTelegram(cliente.id, '555', 'Zé');
+    bloqueado = true;
+    assert.equal((await tg.avisar((await repo.clientePorId(cliente.id)) as typeof c, 'oi')).ok, false);
+    assert.equal((await repo.clientePorId(cliente.id))?.telegramChatId, null, 'bot bloqueado pelo cliente: desliga sozinho');
+    assert.equal((await tg.avisar((await repo.clientePorId(cliente.id)) as typeof c, 'oi')).erro, 'o Telegram não está ligado');
+    assert.ok(!JSON.stringify(await repo.listarClientes()).includes(TOKEN), 'o token do bot não vai para o cliente');
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    tg.esquecerBot();
+    a.usarRepo(null);
+  }
 });

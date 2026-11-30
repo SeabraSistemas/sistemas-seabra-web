@@ -2,22 +2,34 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, Circle, CircleCheck, Download, ExternalLink, LogOut, Pause, Play, Plus, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, Check, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { CATEGORIAS, descreverBusca, montarUrlBusca, UFS } from '@/lib/olx/busca-url';
 import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
-import { REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type Lead, type StatusLead } from '@/lib/olx/tipos';
+import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
+interface Telegram {
+  /** O bot de avisos já foi configurado pelo administrador. */
+  disponivel: boolean;
+  ligado: boolean;
+  nome: string | null;
+  /** Link t.me assinado (vale 2 h) para ligar; null quando já está ligado. */
+  link: string | null;
+  bot: string | null;
+}
+
 interface Dados {
-  cliente: { id: string; nome: string; email: string; papel: 'cliente' | 'admin'; ativoAte: number | null; assinaturaValida: boolean; extensaoPareada: boolean };
+  cliente: { id: string; nome: string; email: string; papel: 'cliente' | 'admin'; ativoAte: number | null; assinaturaValida: boolean; extensaoPareada: boolean; telegram: Telegram };
   config: Config;
   estado: EstadoRobo;
   leads: Lead[];
   resumo: Resumo;
+  /** null = pode trabalhar agora; senão, por que o robô está parado (horário, dia). */
+  expediente: string | null;
   agora: number;
 }
 
@@ -37,12 +49,17 @@ const COR: Record<StatusLead, string> = {
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 const quando = (ms: number | null) =>
-  ms == null ? '—' : new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  ms == null ? '—' : new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** "30/11/26 14:05", no relógio de Brasília. */
+const dataHora = (ms: number | null) =>
+  ms == null ? '' : new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+const linkConversa = (id: string) => `https://chat.olx.com.br/?list-id=${encodeURIComponent(id)}`;
 const dia = (ms: number | null) => (ms == null ? '—' : new Date(ms).toLocaleDateString('pt-BR'));
 const dinheiro = (n: number | null) => (n == null ? '—' : `R$ ${n.toLocaleString('pt-BR')}`);
 const linhas = (t: string) => t.split('\n').map((s) => s.trim()).filter(Boolean);
 const virgulas = (t: string) => t.split(',').map((s) => s.trim()).filter(Boolean);
 const numOuNull = (t: string) => (t.trim() === '' ? null : Number(t));
+const horas = (de: number, ate: number) => Array.from({ length: ate - de + 1 }, (_, i) => de + i);
 const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
 
 const campo = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
@@ -151,6 +168,11 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <span className={cn('rounded-full px-3 py-1', estado.sessao === 'ok' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>
             OLX: {estado.sessao === 'ok' ? 'logado' : estado.sessao === 'verificacao' ? 'pediu verificação' : estado.sessao === 'expirada' ? 'deslogado' : 'não conferido'}
           </span>
+          {dados.expediente && !cfg.pausado && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="O robô só trabalha em horário de gente.">
+              <Moon className="size-3" /> Descansando: {dados.expediente}
+            </span>
+          )}
           <span className="rounded-full bg-muted px-3 py-1">Hoje: {hoje}/{cfg.ritmo.maxPorDia}</span>
           <Button size="sm" variant={cfg.pausado ? 'default' : 'outline'} onClick={() => { const n = { ...cfg, pausado: !cfg.pausado }; setCfg(n); salvar(n); }}>
             {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar' : 'Pausar'}
@@ -193,7 +215,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
       {aba === 'O que buscar' && <Buscas cfg={cfg} mexer={mexer} />}
       {aba === 'Mensagem e ritmo' && <MensagemRitmo cfg={cfg} mexer={mexer} salvarAgora={salvar} />}
       {aba === 'Extensão' && <Extensao dados={dados} viva={extensaoViva} />}
-      {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} />}
+      {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} api={api} recarregar={carregar} />}
 
       {sujo && (aba === 'O que buscar' || aba === 'Mensagem e ritmo') && (
         <div className="sticky bottom-4 flex items-center justify-between rounded-lg border border-border bg-card p-3 shadow-lg">
@@ -213,6 +235,7 @@ function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; ir
     { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (carro, estado, preço, ano)', aba: 'O que buscar' },
     { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só digita)', aba: 'Resultados' },
     { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e ritmo' },
+    ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
   ];
   if (passos.every((p) => p.feito)) return null;
   return (
@@ -231,56 +254,171 @@ function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; ir
   );
 }
 
+type Visao = 'enviadas' | 'responderam' | 'aguardando' | 'semResposta' | 'fila' | 'ensaio' | 'ignorados' | 'erros' | 'todos';
+
+/** Cada recorte da lista. Os de envio ordenam pela hora do envio; os outros, pela hora em que o anúncio foi achado. */
+const VISOES: Record<Visao, { rotulo: string; de: (l: Lead) => boolean; porEnvio: boolean }> = {
+  enviadas: { rotulo: 'Mensagens enviadas', de: (l) => l.real && l.enviadoEm != null, porEnvio: true },
+  responderam: { rotulo: 'Responderam', de: (l) => l.real && l.status === 'respondeu', porEnvio: true },
+  aguardando: { rotulo: 'Aguardando resposta', de: (l) => l.real && l.status === 'enviado', porEnvio: true },
+  semResposta: { rotulo: 'Sem resposta', de: (l) => l.real && l.enviadoEm != null && l.status === 'descartado', porEnvio: true },
+  fila: { rotulo: 'Na fila', de: (l) => l.status === 'fila', porEnvio: false },
+  ensaio: { rotulo: 'Ensaio (não enviadas)', de: (l) => !l.real && l.enviadoEm != null && l.status === 'enviado', porEnvio: true },
+  ignorados: { rotulo: 'Ignorados', de: (l) => l.status === 'ignorado', porEnvio: false },
+  erros: { rotulo: 'Erros', de: (l) => l.status === 'erro', porEnvio: false },
+  todos: { rotulo: 'Todos', de: () => true, porEnvio: false },
+};
+
+function situacao(l: Lead, agora: number): string {
+  if (l.status === 'respondeu') return `Respondeu ${dataHora(l.respondeuEm)}`.trim();
+  if (l.status === 'enviado' && !l.real) return 'Ensaio: digitada, não enviada';
+  if (l.status === 'enviado') {
+    const dias = l.enviadoEm == null ? 0 : Math.floor((agora - l.enviadoEm) / 86_400_000);
+    return dias >= 1 ? `Aguardando há ${dias} ${dias === 1 ? 'dia' : 'dias'}` : 'Aguardando resposta';
+  }
+  if (l.status === 'descartado' && l.enviadoEm != null) return 'Sem resposta';
+  return ROTULO[l.status];
+}
+
+/** Planilha (CSV com ; e BOM, abre direto no Excel em português) do recorte que está na tela. */
+function baixarPlanilha(lista: Lead[], nome: string, agora: number) {
+  const cel = (v: unknown) => {
+    let t = v == null ? '' : String(v);
+    if (/^[=+\-@]/.test(t)) t = `'${t}`; // título de anúncio nunca vira fórmula no Excel
+    return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const cab = ['enviada_em', 'anuncio', 'preco', 'cidade', 'situacao', 'respondeu_em', 'link_anuncio', 'link_conversa', 'mensagem', 'encontrado_em', 'motivo'];
+  const corpo = lista.map((l) =>
+    [dataHora(l.enviadoEm), l.titulo, l.preco ?? '', l.cidade, situacao(l, agora), dataHora(l.respondeuEm), l.url, l.enviadoEm != null && l.real ? linkConversa(l.id) : '', l.mensagem ?? '', dataHora(l.encontradoEm), l.motivo ?? '']
+      .map(cel)
+      .join(';'),
+  );
+  const blob = new Blob(['﻿' + [cab.join(';'), ...corpo].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `prospeccao-olx-${nome}-${new Date(agora).toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function Grande({ ativo, numero, rotulo, cor, extra, onClick }: { ativo: boolean; numero: number; rotulo: string; cor?: string; extra?: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={cn('rounded-lg border p-4 text-left transition-colors', ativo ? 'border-foreground bg-muted/40' : 'border-border hover:bg-muted/20')}>
+      <div className={cn('text-3xl font-semibold tabular-nums', cor)}>{numero}</div>
+      <div className="mt-1 text-sm">{rotulo}</div>
+      {extra && <div className="text-xs text-muted-foreground">{extra}</div>}
+    </button>
+  );
+}
+
 function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string, s: 'respondeu' | 'descartado' | 'fila') => void }) {
-  const [filtro, setFiltro] = useState<StatusLead | 'todos'>('todos');
-  const { resumo: r } = dados;
-  const lista = useMemo(() => (filtro === 'todos' ? dados.leads : dados.leads.filter((l) => l.status === filtro)), [dados.leads, filtro]);
-  const cartoes: { s: StatusLead; n: number }[] = (['respondeu', 'enviado', 'fila', 'descartado', 'ignorado', 'erro'] as StatusLead[]).map((s) => ({ s, n: r.porStatus[s] }));
+  const { resumo: r, leads, agora } = dados;
+  const conta = useMemo(() => {
+    const n = {} as Record<Visao, number>;
+    for (const v of Object.keys(VISOES) as Visao[]) n[v] = leads.filter(VISOES[v].de).length;
+    // fila, ignorados e erros chegam cortados (só os mais recentes); o total certo vem do resumo
+    n.fila = r.porStatus.fila;
+    n.ignorados = r.porStatus.ignorado;
+    n.erros = r.porStatus.erro;
+    n.todos = Object.values(r.porStatus).reduce((a, b) => a + b, 0);
+    return n;
+  }, [leads, r]);
+  const [visao, setVisao] = useState<Visao>(() => (conta.enviadas > 0 ? 'enviadas' : 'todos'));
+  const [busca, setBusca] = useState('');
+  const [limite, setLimite] = useState(100);
+  const v = VISOES[visao];
+  const lista = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return leads
+      .filter(v.de)
+      .filter((l) => !q || l.titulo.toLowerCase().includes(q) || l.cidade.toLowerCase().includes(q))
+      .sort((a, b) => (v.porEnvio ? (b.enviadoEm ?? 0) - (a.enviadoEm ?? 0) : b.encontradoEm - a.encontradoEm));
+  }, [leads, v, busca]);
+  const escolher = (x: Visao) => {
+    setVisao(x);
+    setLimite(100);
+  };
 
   return (
     <section className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {cartoes.map(({ s, n }) => (
-          <button key={s} onClick={() => setFiltro(filtro === s ? 'todos' : s)} className={cn('rounded-lg border p-3 text-left', filtro === s ? 'border-foreground' : 'border-border')}>
-            <div className="text-2xl font-semibold tabular-nums">{n}</div>
-            <div className={cn('mt-1 inline-block rounded px-1.5 text-xs', COR[s])}>{ROTULO[s]}</div>
-          </button>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {(
+          [
+            ['enviadas', '', 'de verdade, pela sua conta'],
+            ['responderam', 'text-emerald-300', r.taxaResposta == null ? 'taxa de resposta —' : `taxa de resposta ${Math.round(r.taxaResposta * 100)}%`],
+            ['aguardando', 'text-amber-300', `o robô olha o chat por até ${dados.config.monitoramento.diasMonitorar} dias`],
+            ['semResposta', 'text-zinc-300', 'passou do prazo ou você descartou'],
+          ] as [Visao, string, string][]
+        ).map(([x, cor, extra]) => (
+          <Grande key={x} ativo={visao === x} numero={conta[x]} rotulo={VISOES[x].rotulo} cor={cor} extra={extra} onClick={() => escolher(x)} />
         ))}
       </div>
-      <p className="text-sm text-muted-foreground">
-        Taxa de resposta (só envios reais): <strong className="text-foreground">{r.taxaResposta == null ? '—' : `${Math.round(r.taxaResposta * 100)}%`}</strong>
-        {' · '}tempo mediano até responder: <strong className="text-foreground">{r.medianaHorasAteResposta == null ? '—' : `${r.medianaHorasAteResposta.toFixed(1)} h`}</strong>
-      </p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {(['fila', 'ensaio', 'ignorados', 'erros', 'todos'] as Visao[]).map((x) => (
+          <button key={x} onClick={() => escolher(x)} className={cn('rounded-full border px-3 py-1', visao === x ? 'border-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
+            {VISOES[x].rotulo} <span className="tabular-nums">{conta[x]}</span>
+          </button>
+        ))}
+        <span className="ml-auto text-xs text-muted-foreground">
+          Tempo mediano até responder: {r.medianaHorasAteResposta == null ? '—' : `${r.medianaHorasAteResposta.toFixed(1)} h`}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto font-medium">
+          {v.rotulo} <span className="text-sm font-normal text-muted-foreground">({lista.length})</span>
+        </h2>
+        <label className="relative">
+          <Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" />
+          <input className={cn(campo, 'w-64 pl-8')} placeholder="Procurar por anúncio ou cidade" value={busca} onChange={(e) => { setBusca(e.target.value); setLimite(100); }} />
+        </label>
+        <Button size="sm" variant="outline" disabled={lista.length === 0} onClick={() => baixarPlanilha(lista, visao, agora)}>
+          <FileSpreadsheet className="size-4" /> Baixar planilha
+        </Button>
+      </div>
+
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
             <tr>
-              <th className="p-2">Anúncio</th><th className="p-2">Preço</th><th className="p-2">Cidade</th><th className="p-2">Situação</th><th className="p-2">Enviado</th><th className="p-2">Motivo</th><th className="p-2" />
+              <th className="whitespace-nowrap p-2">{v.porEnvio ? 'Enviada em' : 'Encontrado em'}</th>
+              <th className="p-2">Anúncio</th>
+              <th className="p-2">Preço</th>
+              <th className="p-2">Cidade</th>
+              <th className="p-2">Situação</th>
+              <th className="p-2" />
             </tr>
           </thead>
           <tbody>
             {lista.length === 0 && (
-              <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">Nada por aqui ainda. Diga o que buscar e deixe o Chrome com a extensão aberto.</td></tr>
+              <tr>
+                <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                  {busca ? 'Nada com esse texto.' : v.porEnvio ? 'Nenhuma mensagem aqui ainda.' : 'Nada por aqui ainda. Diga o que buscar e deixe o Chrome com a extensão aberto.'}
+                </td>
+              </tr>
             )}
-            {lista.map((l) => (
+            {lista.slice(0, limite).map((l) => (
               <tr key={l.id} className={cn('border-t border-border align-top', l.status === 'respondeu' && 'bg-emerald-500/5')}>
-                <td className="max-w-xs p-2">
+                <td className="whitespace-nowrap p-2 tabular-nums">{dataHora(v.porEnvio ? l.enviadoEm : l.encontradoEm) || '—'}</td>
+                <td className="max-w-sm p-2">
                   <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-start gap-1 hover:underline">
                     {l.titulo} <ExternalLink className="mt-1 size-3 shrink-0 opacity-60" />
                   </a>
-                  {l.mensagem && <div className="mt-1 text-xs text-muted-foreground">“{l.mensagem}”{!l.real && ' (ensaio)'}</div>}
-                  {l.status === 'respondeu' && (
-                    <a href={`https://chat.olx.com.br/?list-id=${l.id}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-300 hover:underline">
-                      Abrir a conversa no chat da OLX <ExternalLink className="size-3" />
+                  {l.mensagem && <div className="mt-1 text-xs text-muted-foreground">“{l.mensagem}”</div>}
+                </td>
+                <td className="whitespace-nowrap p-2 tabular-nums">{dinheiro(l.preco)}</td>
+                <td className="p-2">{l.cidade}</td>
+                <td className="p-2">
+                  <span className={cn('inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs', l.status === 'enviado' && !l.real ? 'bg-sky-500/15 text-sky-300' : COR[l.status])}>{situacao(l, agora)}</span>
+                  {!v.porEnvio && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
+                  {v.porEnvio && l.status === 'descartado' && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
+                </td>
+                <td className="whitespace-nowrap p-2 text-right">
+                  {l.real && l.enviadoEm != null && (
+                    <a href={linkConversa(l.id)} target="_blank" rel="noreferrer" className={cn('mr-1 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs', l.status === 'respondeu' ? 'border-emerald-500/50 text-emerald-300' : 'border-border')}>
+                      <MessageCircle className="size-3" /> Conversa
                     </a>
                   )}
-                </td>
-                <td className="p-2 tabular-nums">{dinheiro(l.preco)}</td>
-                <td className="p-2">{l.cidade}</td>
-                <td className="p-2"><span className={cn('rounded px-1.5 py-0.5 text-xs', COR[l.status])}>{ROTULO[l.status]}</span></td>
-                <td className="p-2 tabular-nums">{quando(l.enviadoEm)}</td>
-                <td className="p-2 text-xs text-muted-foreground">{l.motivo ?? ''}</td>
-                <td className="whitespace-nowrap p-2 text-right">
                   {l.status === 'enviado' && <Button size="sm" variant="outline" onClick={() => mudarLead(l.id, 'respondeu')}><Check className="size-3" /> Respondeu</Button>}{' '}
                   {(l.status === 'enviado' || l.status === 'fila') && <Button size="sm" variant="ghost" onClick={() => mudarLead(l.id, 'descartado')}>Descartar</Button>}
                   {(l.status === 'erro' || l.status === 'ignorado') && l.enviadoEm == null && <Button size="sm" variant="ghost" onClick={() => mudarLead(l.id, 'fila')}>Pôr na fila</Button>}
@@ -290,6 +428,11 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
           </tbody>
         </table>
       </div>
+      {lista.length > limite && (
+        <Button variant="outline" onClick={() => setLimite((n) => n + 100)}>
+          Mostrar mais ({lista.length - limite} restantes)
+        </Button>
+      )}
     </section>
   );
 }
@@ -414,10 +557,22 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">
-        <h2 className="font-medium">Ritmo de envio</h2>
+        <h2 className="font-medium">Horário e ritmo</h2>
+        <p className={texto}>
+          O robô só trabalha em horário de gente: entre {HORA_HUMANA_INICIO}h e {HORA_HUMANA_FIM}h (Brasília), nos dias marcados. Fora disso ele não busca, não envia e não olha o chat; o que aparecer
+          fica para o dia seguinte. Dá para encurtar a janela, mas não passar dela.
+        </p>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <Rotulo texto="Começa às (h)"><Numero valor={r.horaInicio} onChange={(n) => setR({ horaInicio: n ?? 9 })} min={0} max={23} /></Rotulo>
-          <Rotulo texto="Termina às (h)"><Numero valor={r.horaFim} onChange={(n) => setR({ horaFim: n ?? 19 })} min={1} max={24} /></Rotulo>
+          <Rotulo texto="Começa às">
+            <select className={campo} value={r.horaInicio} onChange={(e) => setR({ horaInicio: Number(e.target.value) })}>
+              {horas(HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1).map((h) => <option key={h} value={h}>{h}h</option>)}
+            </select>
+          </Rotulo>
+          <Rotulo texto="Para às">
+            <select className={campo} value={r.horaFim} onChange={(e) => setR({ horaFim: Number(e.target.value) })}>
+              {horas(HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM).map((h) => <option key={h} value={h}>{h}h</option>)}
+            </select>
+          </Rotulo>
           <Rotulo texto="Máx. por dia"><Numero valor={r.maxPorDia} onChange={(n) => setR({ maxPorDia: n ?? 0 })} min={0} max={60} /></Rotulo>
           <Rotulo texto="Máx. por hora"><Numero valor={r.maxPorHora} onChange={(n) => setR({ maxPorHora: n ?? 0 })} min={0} max={12} /></Rotulo>
           <Rotulo texto="Intervalo mín. (s)"><Numero valor={r.intervaloMinSeg} onChange={(n) => setR({ intervaloMinSeg: n ?? 240 })} min={30} /></Rotulo>
@@ -430,7 +585,7 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
             </label>
           ))}
         </div>
-        <p className={texto}>Horário de Brasília. O intervalo entre dois envios é sorteado entre o mínimo e o máximo. Mais de 20 por dia aumenta o risco de a OLX limitar a conta.</p>
+        <p className={texto}>O intervalo entre dois envios é sorteado entre o mínimo e o máximo. Mais de 20 por dia aumenta o risco de a OLX limitar a conta.</p>
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">
@@ -489,7 +644,61 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   );
 }
 
-function Conta({ dados, proprio }: { dados: Dados; proprio: boolean }) {
+function AvisosTelegram({ dados, api, recarregar }: { dados: Dados; api: (c: string) => string; recarregar: () => void }) {
+  const t = dados.cliente.telegram;
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  if (!t.disponivel) {
+    return dados.cliente.papel === 'admin' ? (
+      <section className="space-y-2 rounded-lg border border-border p-4">
+        <h2 className="font-medium">Avisos no Telegram</h2>
+        <p className={texto}>O bot de avisos ainda não foi configurado. Configure em Clientes, no bloco “Bot de avisos no Telegram”; depois disso este bloco aparece para todos os clientes.</p>
+      </section>
+    ) : null;
+  }
+
+  async function acao(a: 'testar' | 'desligar') {
+    const r = await fetch(api('avisos'), { method: 'POST', headers: CAB, body: JSON.stringify({ acao: a }) });
+    const j = (await r.json().catch(() => ({}))) as { erro?: string };
+    setMsg(r.ok ? { ok: true, t: a === 'testar' ? 'Mandei. Confira o Telegram.' : 'Desliguei os avisos.' } : { ok: false, t: j.erro ?? 'Não deu certo. Tente de novo.' });
+    recarregar();
+  }
+
+  return (
+    <section className="space-y-3 rounded-lg border border-border p-4">
+      <h2 className="flex items-center gap-2 font-medium"><Bell className="size-4" /> Avisos no Telegram</h2>
+      {t.ligado ? (
+        <>
+          <p className={texto}>
+            Ligado no Telegram de <strong className="text-foreground">{t.nome}</strong>. Quando um vendedor responder, o aviso chega na hora com o botão para abrir a conversa na OLX. Se o
+            robô parar por causa da OLX (bloqueio, verificação ou conta deslogada), o aviso também chega.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => acao('testar')}><Bell className="size-4" /> Mandar um aviso de teste</Button>
+            <Button variant="ghost" onClick={() => window.confirm('Desligar os avisos no Telegram?') && acao('desligar')}>Desligar</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className={texto}>Receba no Telegram, na hora, o aviso de cada vendedor que respondeu, com o botão para abrir a conversa na OLX.</p>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>Toque no botão abaixo. No celular abre o Telegram; no computador, o Telegram Web ou o aplicativo.</li>
+            <li>Na conversa com @{t.bot}, toque em <strong>Começar</strong> (ou Start).</li>
+            <li>Chega uma mensagem de confirmação e este bloco muda para “Ligado”.</li>
+          </ol>
+          {t.link && (
+            <a href={t.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
+              <Bell className="size-4" /> Ligar os avisos no Telegram
+            </a>
+          )}
+          <p className="text-xs text-muted-foreground">O link vale por 2 horas e só liga a sua conta.</p>
+        </>
+      )}
+      {msg && <p className={cn('text-sm', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</p>}
+    </section>
+  );
+}
+
+function Conta({ dados, proprio, api, recarregar }: { dados: Dados; proprio: boolean; api: (c: string) => string; recarregar: () => void }) {
   const [atual, setAtual] = useState('');
   const [nova, setNova] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
@@ -506,7 +715,9 @@ function Conta({ dados, proprio }: { dados: Dados; proprio: boolean }) {
   }
 
   return (
-    <section className="max-w-xl space-y-4 rounded-lg border border-border p-4">
+    <div className="max-w-xl space-y-4">
+    <AvisosTelegram dados={dados} api={api} recarregar={recarregar} />
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="font-medium">Minha conta</h2>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="text-muted-foreground">Nome</dt><dd>{cliente.nome}</dd>
@@ -524,5 +735,6 @@ function Conta({ dados, proprio }: { dados: Dados; proprio: boolean }) {
       )}
       {cliente.papel === 'admin' && <p className={texto}>A senha do administrador é a mesma do /adm e se troca por lá.</p>}
     </section>
+    </div>
   );
 }

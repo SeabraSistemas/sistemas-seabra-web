@@ -64,8 +64,15 @@ export interface Busca {
   mensagens: string[];
 }
 
+/**
+ * Horário de gente: o robô nunca trabalha (busca, envia ou olha o chat) antes das 7h nem a partir das 17h
+ * de Brasília, seja qual for a configuração do cliente. Dentro disso, cada cliente pode estreitar a janela.
+ */
+export const HORA_HUMANA_INICIO = 7;
+export const HORA_HUMANA_FIM = 17;
+
 export interface Ritmo {
-  /** Hora local (Brasília) em que o robô pode começar / parar de enviar. */
+  /** Hora local (Brasília) em que o robô começa / para de trabalhar (dentro de 7h–17h). */
   horaInicio: number;
   horaFim: number;
   /** 0 = domingo … 6 = sábado. */
@@ -160,7 +167,7 @@ export function configPadrao(): Config {
     modoSimulado: true,
     buscas: [],
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
-    ritmo: { horaInicio: 9, horaFim: 19, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
+    ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
   };
 }
@@ -187,6 +194,12 @@ export interface Cliente {
   notas: string;
   criadoEm: number;
   ultimoLoginEm: number | null;
+  /**
+   * Chat do Telegram que recebe os avisos (ligado pelo próprio cliente pelo link do painel). Só o
+   * Repo.definirTelegram grava estes dois campos: salvarCliente não mexe neles.
+   */
+  telegramChatId: string | null;
+  telegramNome: string | null;
 }
 
 export type ChaveDoc = 'config' | 'estado' | 'leads';

@@ -1,5 +1,5 @@
 import { CATEGORIAS, montarUrlBusca, ufValida } from '@/lib/olx/busca-url';
-import { configPadrao, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -76,8 +76,9 @@ function ritmo(v: unknown): Ritmo {
   const p = configPadrao().ritmo;
   const o = obj(v);
   const dias = (Array.isArray(o.diasSemana) ? o.diasSemana : p.diasSemana).filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6);
-  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, 0, 23));
-  const horaFim = Math.round(num(o.horaFim, p.horaFim, 1, 24));
+  // Horário de gente: a janela do cliente fica sempre dentro de 7h–17h (ver tipos.ts).
+  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1));
+  const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM));
   const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, 30, 7200));
   const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, 30, 7200));
   return {

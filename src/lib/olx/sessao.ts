@@ -18,6 +18,12 @@ function segredo(): string | null {
 
 const assinar = (payload: string, chave: string) => createHmac('sha256', chave).update(payload).digest('hex');
 
+/** HMAC (hex) de um texto com o segredo do /olx, para outros usos (link do Telegram, segredo do webhook). null sem segredo. */
+export function assinarComSegredo(texto: string): string | null {
+  const chave = segredo();
+  return chave ? assinar(texto, chave) : null;
+}
+
 export function assinarSessao(c: { id: string; geracao: number }, agora = Date.now()): string | null {
   const chave = segredo();
   if (!chave || !/^[a-z0-9_-]{1,40}$/i.test(c.id)) return null;

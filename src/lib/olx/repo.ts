@@ -4,8 +4,8 @@ import type { ChaveDoc, Cliente } from '@/lib/olx/tipos';
 /**
  * Onde o serviço /olx guarda as coisas. Duas implementações com o mesmo contrato:
  *
- *   RepoSupabase   o site (e o `npm run dev`, que usa o mesmo banco): tabelas olx_clientes, olx_dados e
- *                  olx_tentativas (supabase/olx/olx_01_servico.sql), só pela service_role.
+ *   RepoSupabase   o site (e o `npm run dev`, que usa o mesmo banco): tabelas olx_clientes, olx_dados,
+ *                  olx_tentativas e olx_ajustes (supabase/olx/olx_0*.sql), só pela service_role.
  *   RepoMemoria    os testes.
  *
  * Cada cliente tem três documentos (config, estado, leads). A extensão e o painel escrevem neles ao mesmo
@@ -37,6 +37,13 @@ export interface Repo {
   gravarDoc<T>(clienteId: string, chave: ChaveDoc, valor: T, versaoLida: number): Promise<boolean>;
   registrarTentativa(t: Tentativa): Promise<void>;
   tentativasDesde(desde: number): Promise<Tentativa[]>;
+  /** Liga (ou desliga, com null) o chat do Telegram que recebe os avisos do cliente. Só mexe nesses campos. */
+  definirTelegram(clienteId: string, chatId: string | null, nome: string | null): Promise<void>;
+  /** Desliga o chat de todos os clientes que o usam (comando /parar ou bot bloqueado). Devolve quantos. */
+  desligarChatTelegram(chatId: string): Promise<number>;
+  /** Ajustes do serviço inteiro (ex.: o bot do Telegram). */
+  lerAjuste<T>(chave: string): Promise<T | null>;
+  gravarAjuste<T>(chave: string, valor: T): Promise<void>;
 }
 
 // ── memória (testes) ──────────────────────────────────────────────────────────────────────────────
@@ -45,6 +52,7 @@ export class RepoMemoria implements Repo {
   clientes = new Map<string, Cliente>();
   docs = new Map<string, { valor: unknown; versao: number }>();
   tentativas: Tentativa[] = [];
+  ajustes = new Map<string, unknown>();
 
   async listarClientes() {
     return [...this.clientes.values()].map((c) => ({ ...c }));
@@ -66,7 +74,9 @@ export class RepoMemoria implements Repo {
       if (o.email === c.email) throw new Error('e-mail já cadastrado');
       if (c.extTokenHash && o.extTokenHash === c.extTokenHash) throw new Error('código repetido');
     }
-    this.clientes.set(c.id, { ...c });
+    // Como no banco: salvarCliente não mexe no Telegram (só definirTelegram).
+    const antes = this.clientes.get(c.id);
+    this.clientes.set(c.id, { ...c, telegramChatId: antes?.telegramChatId ?? null, telegramNome: antes?.telegramNome ?? null });
   }
   async lerDoc<T>(clienteId: string, chave: ChaveDoc): Promise<Doc<T>> {
     const d = this.docs.get(`${clienteId}/${chave}`);
@@ -85,6 +95,25 @@ export class RepoMemoria implements Repo {
   async tentativasDesde(desde: number) {
     return this.tentativas.filter((t) => t.em >= desde);
   }
+  async definirTelegram(clienteId: string, chatId: string | null, nome: string | null) {
+    const c = this.clientes.get(clienteId);
+    if (c) this.clientes.set(clienteId, { ...c, telegramChatId: chatId, telegramNome: chatId ? nome : null });
+  }
+  async desligarChatTelegram(chatId: string) {
+    let n = 0;
+    for (const c of this.clientes.values()) {
+      if (c.telegramChatId !== chatId) continue;
+      this.clientes.set(c.id, { ...c, telegramChatId: null, telegramNome: null });
+      n++;
+    }
+    return n;
+  }
+  async lerAjuste<T>(chave: string) {
+    return this.ajustes.has(chave) ? (structuredClone(this.ajustes.get(chave)) as T) : null;
+  }
+  async gravarAjuste<T>(chave: string, valor: T) {
+    this.ajustes.set(chave, structuredClone(valor));
+  }
 }
 
 // ── Supabase (site) ───────────────────────────────────────────────────────────────────────────────
@@ -102,9 +131,14 @@ interface LinhaCliente {
   notas: string | null;
   criado_em: string;
   ultimo_login_em: string | null;
+  telegram_chat_id: string | null;
+  telegram_nome: string | null;
 }
 
-const COLUNAS_CLIENTE = 'id, email, nome, papel, ativo, ativo_ate, senha_hash, geracao, ext_token_hash, notas, criado_em, ultimo_login_em';
+/** O que salvarCliente grava: tudo menos o Telegram, que só definirTelegram toca (upsert não apaga coluna omitida). */
+type LinhaGravavel = Omit<LinhaCliente, 'telegram_chat_id' | 'telegram_nome'>;
+
+const COLUNAS_CLIENTE = 'id, email, nome, papel, ativo, ativo_ate, senha_hash, geracao, ext_token_hash, notas, criado_em, ultimo_login_em, telegram_chat_id, telegram_nome';
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : null);
 const iso = (n: number | null) => (n == null ? null : new Date(n).toISOString());
 
@@ -122,10 +156,12 @@ function deLinha(l: LinhaCliente): Cliente {
     notas: l.notas ?? '',
     criadoEm: ms(l.criado_em) ?? 0,
     ultimoLoginEm: ms(l.ultimo_login_em),
+    telegramChatId: l.telegram_chat_id,
+    telegramNome: l.telegram_nome,
   };
 }
 
-function paraLinha(c: Cliente): LinhaCliente {
+function paraLinha(c: Cliente): LinhaGravavel {
   return {
     id: c.id,
     email: c.email,
@@ -202,5 +238,23 @@ export class RepoSupabase implements Repo {
     const { data, error } = await this.db.from('olx_tentativas').select('em, ip, chave, sucesso').gte('em', new Date(desde).toISOString()).order('em', { ascending: false }).limit(1000);
     if (error) throw new Error(`olx_tentativas: ${error.message}`);
     return (data as { em: string; ip: string | null; chave: string; sucesso: boolean }[]).map((t) => ({ em: Date.parse(t.em), ip: t.ip, chave: t.chave, sucesso: t.sucesso }));
+  }
+  async definirTelegram(clienteId: string, chatId: string | null, nome: string | null) {
+    const { error } = await this.db.from('olx_clientes').update({ telegram_chat_id: chatId, telegram_nome: chatId ? (nome ?? '').slice(0, 120) : null }).eq('id', clienteId);
+    if (error) throw new Error(`olx_clientes: ${error.message}`);
+  }
+  async desligarChatTelegram(chatId: string) {
+    const { data, error } = await this.db.from('olx_clientes').update({ telegram_chat_id: null, telegram_nome: null }).eq('telegram_chat_id', chatId).select('id');
+    if (error) throw new Error(`olx_clientes: ${error.message}`);
+    return Array.isArray(data) ? data.length : 0;
+  }
+  async lerAjuste<T>(chave: string) {
+    const { data, error } = await this.db.from('olx_ajustes').select('valor').eq('chave', chave).maybeSingle();
+    if (error) throw new Error(`olx_ajustes: ${error.message}`);
+    return data ? (data.valor as T) : null;
+  }
+  async gravarAjuste<T>(chave: string, valor: T) {
+    const { error } = await this.db.from('olx_ajustes').upsert({ chave, valor, atualizado_em: new Date().toISOString() });
+    if (error) throw new Error(`olx_ajustes: ${error.message}`);
   }
 }

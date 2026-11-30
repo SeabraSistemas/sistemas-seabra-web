@@ -4,6 +4,7 @@ import { expirarSemResposta } from '@/lib/olx/funil';
 import { parseCard } from '@/lib/olx/leitura';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
+import type { LeadAviso } from '@/lib/olx/telegram';
 import type { Lead } from '@/lib/olx/tipos';
 
 /** Aplica no funil e no estado de UM cliente o que a extensão dele trouxe de volta de uma tarefa. */
@@ -79,11 +80,11 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
   }));
 }
 
-/** Texto de cada conversa lida → quem respondeu. Devolve os títulos para o aviso ao corretor. */
-export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string }[], agora = Date.now()): Promise<{ respondeu: { leadId: string; titulo: string }[]; expirados: number }> {
+/** Texto de cada conversa lida → quem respondeu. Devolve os anúncios para o aviso ao corretor (extensão e Telegram). */
+export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string }[], agora = Date.now()): Promise<{ respondeu: LeadAviso[]; expirados: number }> {
   const cfg = await lerConfig(clienteId);
   const porId = new Map(itens.map((i) => [i.leadId, String(i.texto).slice(0, 20_000)]));
-  let respondeu: { leadId: string; titulo: string }[] = [];
+  let respondeu: LeadAviso[] = [];
   const expirados = await atualizarLeads(
     clienteId,
     (leads) => {
@@ -91,7 +92,7 @@ export async function aplicarMonitor(clienteId: string, itens: { leadId: string;
       const depois = leads.map((l) => {
         if (l.status !== 'enviado' || !l.real || !porId.has(l.id)) return l;
         const resp = detectarResposta(porId.get(l.id) as string, l.mensagem, l.titulo);
-        if (resp) respondeu.push({ leadId: l.id, titulo: l.titulo });
+        if (resp) respondeu.push({ leadId: l.id, titulo: l.titulo, url: l.url, preco: l.preco, cidade: l.cidade });
         return { ...l, ultimaVerificacaoEm: agora, ...(resp ? { status: 'respondeu' as const, respondeuEm: agora, motivo: null } : {}) };
       });
       const exp = expirarSemResposta(depois, agora, cfg.monitoramento.diasMonitorar);
@@ -108,6 +109,12 @@ export async function aplicarAlerta(clienteId: string, motivo: string, agora = D
   await atualizarEstado(clienteId, (e) => ({ ...e, pausadoAte: agora + 6 * 3_600_000, ultimoErro: `${motivo} — pausei por 6 horas. Confira no navegador antes de retomar.`, sessao: /verifica|captcha/i.test(motivo) ? 'verificacao' : e.sessao, ultimaExecucao: agora, extensaoVistaEm: agora }));
 }
 
-export async function aplicarSessao(clienteId: string, logado: boolean, agora = Date.now()) {
-  await atualizarEstado(clienteId, (e) => ({ ...e, sessao: logado ? 'ok' : 'expirada', extensaoVistaEm: agora, ...(logado ? {} : { ultimoErro: 'Você não está logado na OLX neste navegador.' }) }));
+/** Logado ou não na OLX. `caiu` = acabou de sair (para avisar uma vez só, e não a cada rodada). */
+export async function aplicarSessao(clienteId: string, logado: boolean, agora = Date.now()): Promise<{ caiu: boolean }> {
+  let caiu = false;
+  await atualizarEstado(clienteId, (e) => {
+    caiu = !logado && e.sessao !== 'expirada';
+    return { ...e, sessao: logado ? 'ok' : 'expirada', extensaoVistaEm: agora, ...(logado ? {} : { ultimoErro: 'Você não está logado na OLX neste navegador.' }) };
+  });
+  return { caiu };
 }

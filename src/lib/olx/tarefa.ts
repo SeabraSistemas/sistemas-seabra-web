@@ -1,6 +1,6 @@
 import { emMonitoramento } from '@/lib/olx/funil';
 import { escolherTemplate, renderizar } from '@/lib/olx/mensagem';
-import { podeEnviar } from '@/lib/olx/ritmo';
+import { foraDoExpediente, podeEnviar } from '@/lib/olx/ritmo';
 import type { Config, EstadoRobo, Lead } from '@/lib/olx/tipos';
 
 /**
@@ -25,6 +25,9 @@ function paginaN(url: string, n: number): string {
 export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, agora: number, sorteio: () => number = Math.random): Tarefa {
   if (cfg.pausado) return { tipo: 'nada', motivo: 'pausado no painel', proximaEmSeg: 60 };
   if (agora < estado.pausadoAte) return { tipo: 'nada', motivo: 'pausa automática depois de bloqueio/verificação da OLX', proximaEmSeg: 300 };
+  // Horário de gente: fora dele o robô não busca, não envia e não olha o chat.
+  const fora = foraDoExpediente(agora, cfg.ritmo);
+  if (fora) return { tipo: 'nada', motivo: fora, proximaEmSeg: 600 };
 
   // 1) Envio (ou ensaio, no modo simulado): o que mais importa, e o que mais é limitado pelo ritmo.
   const fila = leads.filter((l) => l.status === 'fila').sort((a, b) => a.encontradoEm - b.encontradoEm);

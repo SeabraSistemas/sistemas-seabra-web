@@ -45,6 +45,7 @@ export async function GET(request: Request) {
           criadoEm: c.criadoEm,
           ultimoLoginEm: c.ultimoLoginEm,
           extensaoPareada: c.extTokenHash != null,
+          telegram: c.telegramChatId != null,
           extensaoVistaEm: estado.extensaoVistaEm,
           extensaoVersao: estado.extensaoVersao,
           ultimoErro: estado.ultimoErro,

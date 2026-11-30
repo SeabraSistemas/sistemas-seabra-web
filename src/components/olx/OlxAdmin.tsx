@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Copy, KeyRound, LogOut, Plus, Unplug } from 'lucide-react';
+import { AlertTriangle, Bell, Copy, KeyRound, LogOut, Plus, Unplug } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
@@ -19,6 +19,7 @@ interface Linha {
   criadoEm: number;
   ultimoLoginEm: number | null;
   extensaoPareada: boolean;
+  telegram: boolean;
   extensaoVistaEm: number | null;
   extensaoVersao: string | null;
   ultimoErro: string | null;
@@ -48,6 +49,84 @@ function SenhaGerada({ email, senha, fechar }: { email: string; senha: string; f
         <Button size="sm" variant="ghost" onClick={fechar}>Fechar</Button>
       </div>
     </div>
+  );
+}
+
+interface SituacaoBot {
+  configurado: boolean;
+  usuario: string | null;
+  webhookOk: boolean;
+  pendentes: number;
+  ultimoErro: string | null;
+}
+
+/** Um bot só para os avisos de todos os clientes. O token é colado aqui uma vez e nunca volta para a tela. */
+function BotTelegram({ ligados }: { ligados: number }) {
+  const [s, setS] = useState<SituacaoBot | null>(null);
+  const [token, setToken] = useState('');
+  const [trocar, setTrocar] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+
+  const ler = useCallback(async () => {
+    const r = await fetch('/olx/api/admin/telegram', { cache: 'no-store' });
+    if (r.ok) setS((await r.json()) as SituacaoBot);
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na montagem; o setState só roda depois do fetch
+    ler();
+  }, [ler]);
+
+  async function ligar() {
+    setSalvando(true);
+    const r = await fetch('/olx/api/admin/telegram', { method: 'POST', headers: CAB, body: JSON.stringify({ token }) });
+    const j = (await r.json().catch(() => ({}))) as { usuario?: string; erro?: string };
+    setSalvando(false);
+    setMsg(r.ok ? { ok: true, t: `Bot @${j.usuario} ligado. O bloco “Avisos no Telegram” já aparece no painel dos clientes.` } : { ok: false, t: j.erro ?? 'Não consegui ligar o bot.' });
+    if (r.ok) {
+      setToken('');
+      setTrocar(false);
+    }
+    ler();
+  }
+
+  const formulario = (
+    <div className="flex flex-wrap gap-2">
+      <input className={cn(campo, 'max-w-md')} type="password" autoComplete="off" placeholder="Token do BotFather" value={token} onChange={(e) => setToken(e.target.value)} />
+      <Button onClick={ligar} disabled={salvando || token.trim().length < 30}><Bell className="size-4" /> {salvando ? 'Ligando…' : 'Ligar o bot'}</Button>
+    </div>
+  );
+
+  return (
+    <section className="space-y-3 rounded-lg border border-border p-4">
+      <h2 className="flex items-center gap-2 font-medium"><Bell className="size-4" /> Bot de avisos no Telegram</h2>
+      {!s ? (
+        <p className="text-sm text-muted-foreground">Carregando…</p>
+      ) : s.configurado ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-emerald-300">@{s.usuario} ligado</span>
+            <span className={cn('rounded-full px-2.5 py-1', s.webhookOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300')}>{s.webhookOk ? 'recebendo mensagens' : 'webhook com problema'}</span>
+            <span className="rounded-full bg-muted px-2.5 py-1">{ligados} {ligados === 1 ? 'cliente' : 'clientes'} com aviso ligado</span>
+            <button className="text-xs text-muted-foreground underline" onClick={() => setTrocar(!trocar)}>{trocar ? 'Cancelar' : 'Trocar o token'}</button>
+          </div>
+          {s.ultimoErro && <p className="text-xs text-amber-300">Último erro do Telegram: {s.ultimoErro}</p>}
+          {trocar && formulario}
+        </>
+      ) : (
+        <>
+          <p className={texto}>Um bot só manda os avisos para todos os clientes; cada cliente liga o próprio Telegram pelo botão no painel dele. Para criar o bot:</p>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>No Telegram, abra o <strong>@BotFather</strong> (o oficial, com o selo azul) e mande <code className="rounded bg-muted px-1">/newbot</code>.</li>
+            <li>Nome: <strong>Seabra · Avisos de prospecção</strong> (aparece no topo da conversa).</li>
+            <li>Usuário: precisa terminar em “bot”, por exemplo <strong>seabra_prospeccao_bot</strong>. Evito pôr só “OLX” no nome para não parecer o bot oficial da OLX.</li>
+            <li>O BotFather responde com o token (números, dois-pontos e letras). Cole aqui e clique em Ligar o bot. Ele fica guardado no servidor e não aparece de novo.</li>
+          </ol>
+          {formulario}
+        </>
+      )}
+      {msg && <p className={cn('text-sm', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</p>}
+    </section>
   );
 }
 
@@ -123,6 +202,8 @@ export function OlxAdmin() {
         <p className={texto}>O cliente entra com esse e-mail no painel e na extensão. Sem data em “pago até”, o acesso não vence; com data, o robô para sozinho no dia seguinte.</p>
       </section>
 
+      <BotTelegram ligados={linhas?.filter((c) => c.telegram).length ?? 0} />
+
       {!linhas ? (
         <p className="text-sm text-muted-foreground">Carregando…</p>
       ) : (
@@ -138,6 +219,7 @@ export function OlxAdmin() {
                   </div>
                   <div className="flex flex-wrap gap-2 text-xs">
                     <span className={cn('rounded-full px-2.5 py-1', viva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>Robô {viva ? 'ligado' : c.extensaoPareada ? 'desligado' : 'não instalado'}</span>
+                    <span className={cn('rounded-full px-2.5 py-1', c.telegram ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted text-muted-foreground')}>Telegram {c.telegram ? 'ligado' : 'não'}</span>
                     <span className={cn('rounded-full px-2.5 py-1', c.modo === 'real' ? 'bg-red-500/20 text-red-300' : c.modo === 'ensaio' ? 'bg-sky-500/20 text-sky-300' : 'bg-muted')}>{c.modo === 'real' ? 'envio real' : c.modo}</span>
                     {!c.assinaturaValida && <span className="rounded-full bg-red-500/20 px-2.5 py-1 text-red-300">{c.ativo ? 'vencido' : 'bloqueado'}</span>}
                   </div>

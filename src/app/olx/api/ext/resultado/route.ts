@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { clienteDaExtensao, falha, SEM_CACHE } from '@/lib/olx/acesso';
 import { aplicarAlerta, aplicarBusca, aplicarEnvio, aplicarMonitor, aplicarSessao } from '@/lib/olx/aplicar';
+import { avisar, avisoBloqueio, avisoResposta, avisoSaiuDaOlx } from '@/lib/olx/telegram';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,14 +35,29 @@ export async function POST(request: Request) {
         return resp({});
       case 'monitorar': {
         const itens = lista(c.itens, 100).map((x) => x as { leadId?: unknown; texto?: unknown }).filter((x) => typeof x.leadId === 'string' && typeof x.texto === 'string').map((x) => ({ leadId: x.leadId as string, texto: x.texto as string }));
-        return resp(await aplicarMonitor(id, itens));
+        const r = await aplicarMonitor(id, itens);
+        // Telegram depois de responder à extensão: o aviso não atrasa o robô.
+        if (r.respondeu.length > 0 && cliente.telegramChatId) {
+          after(async () => {
+            for (const l of r.respondeu) {
+              const a = avisoResposta(cliente, l);
+              await avisar(cliente, a.texto, a.botoes);
+            }
+          });
+        }
+        return resp(r);
       }
-      case 'alerta':
-        await aplicarAlerta(id, str(c.motivo) || 'a OLX bloqueou ou pediu verificação');
+      case 'alerta': {
+        const motivo = str(c.motivo) || 'a OLX bloqueou ou pediu verificação';
+        await aplicarAlerta(id, motivo);
+        if (cliente.telegramChatId) after(() => avisar(cliente, avisoBloqueio(cliente, motivo)).then(() => undefined));
         return resp({});
-      case 'sessao':
-        await aplicarSessao(id, c.logado === true);
+      }
+      case 'sessao': {
+        const { caiu } = await aplicarSessao(id, c.logado === true);
+        if (caiu && cliente.telegramChatId) after(() => avisar(cliente, avisoSaiuDaOlx(cliente)).then(() => undefined));
         return resp({});
+      }
       default:
         return NextResponse.json({ erro: 'tipo desconhecido' }, { status: 400 });
     }
