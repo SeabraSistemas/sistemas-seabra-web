@@ -4,6 +4,7 @@ import type { CategoriaOlx, FiltrosBusca, Regras } from '@/lib/olx/tipos';
  * Endereço da busca na OLX a partir dos campos do painel. Conferido no site em 30/11/2026:
  *
  *   /autos-e-pecas/<categoria>/estado-<uf>   estado (sem ele, o Brasil inteiro)
+ *   /estado-<uf>  ou  /brasil                todas as categorias (qualquer produto: vara de pesca, celular…)
  *   q=<texto>                                o que se digita na caixa de busca
  *   ps / pe                                  preço mínimo / máximo, em reais
  *   f=p                                      só vendedor particular
@@ -16,6 +17,7 @@ export const CATEGORIAS: Record<CategoriaOlx, { nome: string; caminho: string }>
   carros: { nome: 'Carros, vans e utilitários', caminho: 'autos-e-pecas/carros-vans-e-utilitarios' },
   motos: { nome: 'Motos', caminho: 'autos-e-pecas/motos' },
   caminhoes: { nome: 'Caminhões', caminho: 'autos-e-pecas/caminhoes' },
+  todas: { nome: 'Todas as categorias (qualquer produto)', caminho: '' },
 };
 
 export const UFS: { uf: string; nome: string }[] = [
@@ -31,7 +33,10 @@ export const ufValida = (v: unknown): string | null => (typeof v === 'string' &&
 
 export function montarUrlBusca(f: FiltrosBusca, r: Pick<Regras, 'precoMin' | 'precoMax' | 'apenasParticular'>): string {
   const uf = ufValida(f.uf);
-  const u = new URL(`https://www.olx.com.br/${CATEGORIAS[f.categoria].caminho}${uf ? `/estado-${uf}` : ''}`);
+  const caminho = CATEGORIAS[f.categoria].caminho;
+  // Sem categoria a OLX precisa de um lugar no caminho: /estado-sc ou /brasil.
+  const partes = [caminho, uf ? `estado-${uf}` : caminho ? '' : 'brasil'].filter(Boolean);
+  const u = new URL(`https://www.olx.com.br/${partes.join('/')}`);
   const termo = f.termo.trim().replace(/\s+/g, ' ');
   if (termo) u.searchParams.set('q', termo);
   if (r.precoMin != null && r.precoMin > 0) u.searchParams.set('ps', String(Math.round(r.precoMin)));

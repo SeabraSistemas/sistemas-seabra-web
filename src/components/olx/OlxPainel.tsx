@@ -232,7 +232,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
 function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; irPara: (a: Aba) => void }) {
   const passos: { feito: boolean; titulo: string; aba: Aba }[] = [
     { feito: dados.cliente.extensaoPareada, titulo: 'Instalar a extensão no Chrome e entrar com este e-mail', aba: 'Extensão' },
-    { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (carro, estado, preço, ano)', aba: 'O que buscar' },
+    { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (o produto, o estado, o preço)', aba: 'O que buscar' },
     { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só digita)', aba: 'Resultados' },
     { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e ritmo' },
     ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
@@ -482,7 +482,7 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
                     {UFS.map((u) => <option key={u.uf} value={u.uf}>{u.nome}</option>)}
                   </select>
                 </Rotulo>
-                <Rotulo texto="Marca ou modelo (opcional)" dica="O que você digitaria na busca da OLX: hilux, civic, strada…">
+                <Rotulo texto={m.categoria === 'todas' ? 'O que buscar' : 'Marca ou modelo (opcional)'} dica={m.categoria === 'todas' && !m.termo.trim() ? 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.' : 'O que você digitaria na busca da OLX: hilux, civic, vara de pesca…'}>
                   <input className={campo} value={m.termo} onChange={(e) => editar(i, (x) => ({ ...x, montada: { ...m, termo: e.target.value } }))} />
                 </Rotulo>
               </div>
@@ -495,9 +495,13 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
             <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <Rotulo texto="Preço mín. (R$)"><Numero valor={b.regras.precoMin} onChange={(n) => regra(i, { precoMin: n })} /></Rotulo>
               <Rotulo texto="Preço máx. (R$)"><Numero valor={b.regras.precoMax} onChange={(n) => regra(i, { precoMax: n })} /></Rotulo>
-              <Rotulo texto="Ano mín."><Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} /></Rotulo>
-              <Rotulo texto="Ano máx."><Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} /></Rotulo>
-              <Rotulo texto="Km máx."><Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} /></Rotulo>
+              {m?.categoria !== 'todas' && (
+                <>
+                  <Rotulo texto="Ano mín."><Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} /></Rotulo>
+                  <Rotulo texto="Ano máx."><Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} /></Rotulo>
+                  <Rotulo texto="Km máx."><Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} /></Rotulo>
+                </>
+              )}
               <Rotulo texto="Publicado há até (dias)"><Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} /></Rotulo>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">

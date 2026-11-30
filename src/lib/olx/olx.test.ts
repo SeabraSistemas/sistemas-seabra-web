@@ -483,3 +483,16 @@ test('telegram: link assinado liga o chat, aviso chega com botão, /parar e bot 
     a.usarRepo(null);
   }
 });
+
+test('produto qualquer: busca em todas as categorias e card de "vara de pesca" (lidos na OLX em 30/11/2026)', () => {
+  const r = { ...REGRAS_VAZIAS, apenasParticular: true };
+  assert.equal(montarUrlBusca({ categoria: 'todas', uf: 'sc', termo: 'vara de pesca' }, r), 'https://www.olx.com.br/estado-sc?q=vara+de+pesca&f=p&sf=1');
+  assert.equal(montarUrlBusca({ categoria: 'todas', uf: null, termo: 'vara de pesca' }, r), 'https://www.olx.com.br/brasil?q=vara+de+pesca&f=p&sf=1');
+  assert.equal(normalizarConfig({ buscas: [{ montada: { categoria: 'todas', uf: 'sc', termo: 'molinete' } }] }).buscas[0].url, 'https://www.olx.com.br/estado-sc?q=molinete&sf=1');
+
+  const loja = parseCard('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/kit-de-pesca-1369387640', 'Kit de pesca ultra light vara 1,80 molinete 1000\nEntrega Fácil\n\nsbrivarolla\n5.0\n\nR$ 200\nem até 1x de R$ 200,00 sem juros\n\nFlorianópolis, Ingleses\n\nHoje, 10:21\n\nSlide 1\nSlide 2\nAdicionar aos favoritos', AGORA);
+  assert.deepEqual([loja?.preco, loja?.cidade], [200, 'Florianópolis, Ingleses'], 'parcelas e nota do vendedor não viram cidade');
+  const frete = parseCard('https://sc.olx.com.br/x/vara-netuno-1557287455', 'VENDO VARA DE PESCA NETUNO COM CARRETILHA ABUGARCIA UNOX\nFrete grátis\nAté 10x sem juros\nR$ 1.200\nem até 10x de R$ 120,00 sem juros\n\nFlorianópolis, Ingleses do Rio Vermelho\n\nHoje, 16:02\n\nSlide 1\nAdicionar aos favoritos', AGORA);
+  assert.deepEqual([frete?.id, frete?.preco, frete?.cidade, frete?.km], ['1557287455', 1200, 'Florianópolis, Ingleses do Rio Vermelho', null]);
+  assert.equal(frete?.publicadoEm, Date.UTC(2026, 10, 27, 19, 2));
+});

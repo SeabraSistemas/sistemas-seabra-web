@@ -39,7 +39,7 @@ export interface Regras {
   cidades: string[];
 }
 
-export type CategoriaOlx = 'carros' | 'motos' | 'caminhoes';
+export type CategoriaOlx = 'carros' | 'motos' | 'caminhoes' | 'todas';
 
 /** Busca montada pelos campos do painel; o endereço da OLX sai daqui (ver busca-url.ts). */
 export interface FiltrosBusca {
