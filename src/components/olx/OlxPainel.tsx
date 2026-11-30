@@ -620,9 +620,9 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
     <section className="max-w-3xl space-y-4 rounded-lg border border-border p-4">
       <h2 className="font-medium">Extensão do Chrome</h2>
       <p className={texto}>
-        Quem trabalha na OLX é a extensão, dentro do seu Chrome, com a sua conta da OLX já logada. Eu não peço nem guardo a sua senha da OLX. A extensão abre uma janela pequena,
-        digita no ritmo de uma pessoa e mostra uma faixa azul com o botão Parar. O Chrome precisa ficar aberto (pode ficar minimizado) e o computador ligado. Se a OLX bloquear ou pedir
-        verificação, a extensão para sozinha e avisa: essa parte é sua.
+        Quem trabalha na OLX é a extensão, dentro do seu Chrome, com a sua conta da OLX já logada. Eu não peço nem guardo a sua senha da OLX. A cada tarefa a extensão abre uma
+        janela pequena por trás, sem tirar você do que está fazendo, digita no ritmo de uma pessoa, mostra uma faixa azul com o botão Parar e fecha a janela no fim. Das 7h às 17h o
+        Chrome precisa ficar aberto (pode ficar minimizado) e o computador ligado. Se a OLX bloquear ou pedir verificação, a extensão para sozinha e avisa: essa parte é sua.
       </p>
       <a href={ARQUIVO_EXTENSAO} download className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
         <Download className="size-4" /> Baixar a extensão (versão {VERSAO_ATUAL_EXTENSAO})

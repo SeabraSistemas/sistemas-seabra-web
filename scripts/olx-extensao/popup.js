@@ -14,7 +14,8 @@ async function carregar() {
   $('nome').textContent = c.nome || '';
   $('ativo').checked = c.ativo !== false;
   $('servidor').value = await servidor();
-  $('status').textContent = c.status ? `${c.status.texto} (${new Date(c.status.em).toLocaleTimeString('pt-BR')})` : 'Sem atividade ainda.';
+  // Desconectada, o último status é velho (ex.: o 401 de quando o código deixou de valer) e só confunde.
+  $('status').textContent = !conectada ? '' : c.status ? `${c.status.texto} (${new Date(c.status.em).toLocaleTimeString('pt-BR')})` : 'Sem atividade ainda.';
 }
 
 $('entrar').onclick = async () => {
@@ -47,7 +48,7 @@ $('agora').onclick = async () => {
 };
 
 $('sair').onclick = async () => {
-  await chrome.storage.local.set({ codigo: '', nome: '' });
+  await chrome.storage.local.set({ codigo: '', nome: '', status: null });
   carregar();
 };
 

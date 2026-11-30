@@ -1,6 +1,7 @@
 /**
  * Service worker da extensão. A cada minuto pergunta ao site (/olx/api/ext/tarefa) o que fazer, abre uma
- * janela do Chrome visível, executa a tarefa e devolve o resultado. Ritmo, tetos e horário vêm do site.
+ * janela do Chrome sem tomar a tela de quem está usando o computador, executa a tarefa e devolve o
+ * resultado. Ritmo, tetos e horário vêm do site.
  *
  * O cliente entra pelo ícone da extensão com o e-mail e a senha do painel; o site devolve um código que fica
  * só aqui (chrome.storage) e identifica o cliente em cada chamada. A senha da OLX nunca passa pela extensão.
@@ -36,23 +37,54 @@ function avisar(titulo, mensagem, fixo = false) {
   chrome.notifications.create({ type: 'basic', iconUrl: 'icone.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 });
 }
 
-/** Abre uma janela visível (não uma aba escondida: abas de fundo têm os temporizadores travados e a digitação ficaria lenta). */
+/**
+ * Janela de trabalho: UMA por tarefa (busca, envio ou conferência do chat), aberta sem foco — não rouba o
+ * teclado nem traz o Chrome para a frente de quem está trabalhando no computador — e fechada no fim da
+ * tarefa. Cada página da tarefa abre nessa mesma janela. Continua sendo uma janela de verdade (não uma aba
+ * escondida), com a faixa azul e o botão Parar à vista para quem quiser olhar.
+ */
+let janela = null; // { id, tabId }
+
+async function abrirJanela(url) {
+  const w = await chrome.windows.create({ url, type: 'popup', width: 520, height: 820, focused: false });
+  janela = { id: w.id, tabId: w.tabs[0].id };
+  await new Promise((resolve, reject) => {
+    const limite = setTimeout(() => { chrome.tabs.onUpdated.removeListener(ouvinte); reject(new Error('a página demorou para carregar')); }, 45000);
+    const ouvinte = (id, info) => {
+      if (id === janela?.tabId && info.status === 'complete') { clearTimeout(limite); chrome.tabs.onUpdated.removeListener(ouvinte); resolve(); }
+    };
+    chrome.tabs.onUpdated.addListener(ouvinte);
+    chrome.tabs.get(janela.tabId).then((t) => { if (t.status === 'complete') ouvinte(janela.tabId, { status: 'complete' }); }).catch(() => {});
+  });
+}
+
+/** Leva a aba da janela de trabalho para outro endereço e espera carregar (o ouvinte entra antes da navegação). */
+function navegar(tabId, url) {
+  return new Promise((resolve, reject) => {
+    let carregando = false;
+    const fim = (erro) => { clearTimeout(limite); chrome.tabs.onUpdated.removeListener(ouvinte); erro ? reject(erro) : resolve(); };
+    const limite = setTimeout(() => fim(new Error('a página demorou para carregar')), 45000);
+    const ouvinte = (id, info) => {
+      if (id !== tabId) return;
+      if (info.status === 'loading') carregando = true;
+      if (info.status === 'complete' && carregando) fim();
+    };
+    chrome.tabs.onUpdated.addListener(ouvinte);
+    chrome.tabs.update(tabId, { url }).catch((e) => fim(e));
+  });
+}
+
 async function comJanela(url, trabalho) {
-  const janela = await chrome.windows.create({ url, type: 'popup', width: 520, height: 820, focused: true });
-  const aba = janela.tabs[0];
-  try {
-    await new Promise((resolve, reject) => {
-      const limite = setTimeout(() => reject(new Error('a página demorou para carregar')), 45000);
-      const ouvinte = (id, info) => {
-        if (id === aba.id && info.status === 'complete') { clearTimeout(limite); chrome.tabs.onUpdated.removeListener(ouvinte); resolve(); }
-      };
-      chrome.tabs.onUpdated.addListener(ouvinte);
-      chrome.tabs.get(aba.id).then((t) => { if (t.status === 'complete') ouvinte(aba.id, { status: 'complete' }); });
-    });
-    return await trabalho(aba.id);
-  } finally {
-    chrome.windows.remove(janela.id).catch(() => {});
-  }
+  // Se alguém fechou a janela no meio da tarefa, abre outra.
+  if (janela && !(await chrome.tabs.get(janela.tabId).catch(() => null))) janela = null;
+  if (!janela) await abrirJanela(url);
+  else await navegar(janela.tabId, url);
+  return trabalho(janela.tabId);
+}
+
+async function fecharJanela() {
+  if (janela) await chrome.windows.remove(janela.id).catch(() => {});
+  janela = null;
 }
 
 /** Espera a aba ficar "complete" e sem novas navegações por `quietoMs` (o chat da OLX redireciona depois de carregar). */
@@ -205,6 +237,7 @@ async function tick(forcar = false) {
       await chrome.storage.local.set({ frio: Date.now() + 5 * 60_000 }); // depois de um erro, espera 5 min
     }
   } finally {
+    await fecharJanela();
     ocupado = false;
   }
 }

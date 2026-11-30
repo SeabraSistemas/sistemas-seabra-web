@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Prospecção OLX (Seabra)",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Robô de prospecção na OLX da Sistema Seabra: busca anúncios, manda a primeira mensagem no ritmo de uma pessoa e avisa quando o vendedor responde.",
   "permissions": [
     "alarms",
