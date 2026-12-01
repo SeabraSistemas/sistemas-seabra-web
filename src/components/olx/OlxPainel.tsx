@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -477,7 +477,14 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className={cn('rounded-full px-3 py-1 font-medium', cfg.pausado ? 'bg-zinc-500/20' : cfg.modoSimulado ? 'bg-sky-500/20 text-sky-300' : 'bg-red-500/25 text-red-300')}>{modo}</span>
-          <span className={cn('rounded-full px-3 py-1', extensaoViva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300')}>Robô: {extensaoViva ? 'ligado' : 'desligado'}</span>
+          <button
+            type="button"
+            onClick={() => setAba('Extensão')}
+            title="Quem liga o robô é a extensão do Chrome, conectada a esta conta e com o Chrome aberto."
+            className={cn('rounded-full px-3 py-1 hover:underline', extensaoViva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300')}
+          >
+            Robô: {extensaoViva ? 'ligado' : !cliente.extensaoPareada ? 'desligado (extensão não conectada)' : 'desligado (Chrome fechado?)'}
+          </button>
           <span className={cn('rounded-full px-3 py-1', estado.sessao === 'ok' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>
             OLX: {estado.sessao === 'ok' ? 'logado' : estado.sessao === 'verificacao' ? 'pediu verificação' : estado.sessao === 'expirada' ? 'deslogado' : 'não conferido'}
           </span>
@@ -487,8 +494,17 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             </span>
           )}
           <span className="rounded-full bg-muted px-3 py-1">Hoje: {hoje}/{cfg.ritmo.maxPorDia}</span>
-          <Button size="sm" variant={cfg.pausado ? 'default' : 'outline'} onClick={() => { const n = { ...cfg, pausado: !cfg.pausado }; setCfg(n); salvar(n); }}>
-            {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar' : 'Pausar'}
+          <Button
+            size="sm"
+            variant={cfg.pausado ? 'default' : 'outline'}
+            title={cfg.pausado ? 'O robô volta a buscar e enviar no horário de trabalho.' : 'Freio de mão: o robô para de buscar e enviar até você retomar. Não é o que liga o robô; quem liga é a extensão do Chrome.'}
+            onClick={() => {
+              const n = { ...cfg, pausado: !cfg.pausado };
+              setCfg(n);
+              salvar(n);
+            }}
+          >
+            {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
           <form method="post" action="/olx/api/sair">
@@ -501,6 +517,28 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
         <p className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>A assinatura venceu{cliente.ativoAte ? ` em ${dia(cliente.ativoAte)}` : ''}: o robô parou. Fale comigo para renovar.</span>
         </p>
+      )}
+      {!extensaoViva && cliente.assinaturaValida && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
+            {!cliente.extensaoPareada ? (
+              <p className="text-justify hyphens-auto">
+                <strong>O robô está desligado porque a extensão do Chrome ainda não entrou nesta conta.</strong> Para ligar: no Chrome, clique no ícone da extensão Prospecção OLX e
+                entre com <strong>{cliente.email}</strong> e a senha deste painel. Se ela já estiver conectada em outra conta, clique antes em Desconectar. Cada extensão trabalha para
+                uma conta só.
+              </p>
+            ) : (
+              <p className="text-justify hyphens-auto">
+                <strong>O robô está desligado: a extensão não dá sinal desde {estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}.</strong> Confira se o Chrome em que
+                ela está instalada está aberto e o computador ligado. Ela conversa com o painel a cada minuto, até fora do horário de trabalho.
+              </p>
+            )}
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setAba('Extensão')}>
+            Como ligar
+          </Button>
+        </div>
       )}
       {estado.ultimoErro && (
         <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
@@ -543,17 +581,53 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
 }
 
 function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; irPara: (a: Aba) => void }) {
+  // Minimizado fica guardado neste navegador, por conta. (Só desenha depois que os dados chegam, já no navegador.)
+  const chave = `olx_passos_min_${dados.cliente.id}`;
+  const [minimizado, setMinimizado] = useState(() => {
+    try {
+      return localStorage.getItem(chave) === '1';
+    } catch {
+      return false;
+    }
+  });
+  function trocar(v: boolean) {
+    setMinimizado(v);
+    try {
+      if (v) localStorage.setItem(chave, '1');
+      else localStorage.removeItem(chave);
+    } catch {}
+  }
   const passos: { feito: boolean; titulo: string; aba: Aba }[] = [
-    { feito: dados.cliente.extensaoPareada, titulo: 'Instalar a extensão no Chrome e entrar com este e-mail', aba: 'Extensão' },
+    { feito: dados.cliente.extensaoPareada, titulo: `Entrar na extensão do Chrome com este e-mail (${dados.cliente.email})`, aba: 'Extensão' },
     { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (o produto, o estado, o preço)', aba: 'O que buscar' },
     { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só digita)', aba: 'Resultados' },
     { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e horários' },
     ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
   ];
   if (passos.every((p) => p.feito)) return null;
+  const feitos = passos.filter((p) => p.feito).length;
+  if (minimizado) {
+    return (
+      <section className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm">
+        <span>
+          <span className="font-medium">Primeiros passos</span> <span className="text-muted-foreground">· {feitos} de {passos.length} feitos</span>
+        </span>
+        <Button size="sm" variant="ghost" onClick={() => trocar(false)}>
+          <ChevronDown className="size-4" /> Mostrar
+        </Button>
+      </section>
+    );
+  }
   return (
     <section className="rounded-lg border border-border bg-card p-4">
-      <h2 className="mb-2 font-medium">Primeiros passos</h2>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="font-medium">
+          Primeiros passos <span className="text-sm font-normal text-muted-foreground">· {feitos} de {passos.length} feitos</span>
+        </h2>
+        <Button size="sm" variant="ghost" onClick={() => trocar(true)}>
+          <ChevronUp className="size-4" /> Minimizar
+        </Button>
+      </div>
       <ol className="space-y-1.5 text-sm">
         {passos.map((p, i) => (
           <li key={i}>
