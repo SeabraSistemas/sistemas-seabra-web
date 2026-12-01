@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Ícone da Chrome Web Store: 96x96 de desenho com 16 px de margem transparente, como a loja pede. -->
+  <g transform="translate(16 16)">
+    <rect width="96" height="96" rx="22" fill="#c8813c"/>
+    <circle cx="41" cy="41" r="21" fill="none" stroke="#fffaf3" stroke-width="10"/>
+    <line x1="57" y1="57" x2="74" y2="74" stroke="#fffaf3" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>

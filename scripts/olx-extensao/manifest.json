@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Prospecção OLX (Seabra)",
-  "version": "0.2.2",
-  "description": "Robô de prospecção na OLX da Sistema Seabra: busca anúncios, manda a primeira mensagem no ritmo de uma pessoa e avisa quando o vendedor responde.",
+  "name": "Prospecção Seabra para OLX",
+  "version": "0.3.0",
+  "description": "Acha anúncios na OLX como você configurou no painel, manda a sua primeira mensagem no ritmo de uma pessoa e avisa quem respondeu.",
+  "homepage_url": "https://www.sistemaseabra.com.br/olx",
   "permissions": [
     "alarms",
-    "tabs",
     "scripting",
     "storage",
     "notifications"
@@ -21,9 +21,17 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Prospecção OLX"
+    "default_title": "Prospecção Seabra",
+    "default_icon": {
+      "16": "icone-16.png",
+      "32": "icone-32.png",
+      "48": "icone-48.png"
+    }
   },
   "icons": {
-    "48": "icone.png"
+    "16": "icone-16.png",
+    "32": "icone-32.png",
+    "48": "icone-48.png",
+    "128": "icone-128.png"
   }
 }

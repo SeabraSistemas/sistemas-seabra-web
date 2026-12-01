@@ -7,6 +7,13 @@ export const VERSAO_ATUAL_EXTENSAO = '0.2.2';
 export const VERSAO_MINIMA_EXTENSAO = '0.2.0';
 export const ARQUIVO_EXTENSAO = `/olx/prospeccao-olx-${VERSAO_ATUAL_EXTENSAO}.zip`;
 
+/**
+ * Página da extensão na Chrome Web Store (visibilidade "não listada": só instala quem tem o link). Vazio enquanto a
+ * loja não aprova; com o link, o painel oferece a loja primeiro e o zip vira "instalação manual".
+ * Passo a passo da publicação: scripts/olx-loja/LOJA.md.
+ */
+export const LOJA_EXTENSAO: string = '';
+
 /** "0.10.1" > "0.9.9": compara número a número. */
 export function versaoMenor(a: string | null, b: string): boolean {
   if (!a) return true;

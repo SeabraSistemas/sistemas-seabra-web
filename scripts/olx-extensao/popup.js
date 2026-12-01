@@ -1,7 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const SITE = 'https://www.sistemaseabra.com.br';
+/** Instalada pela Chrome Web Store: sem a opção de trocar o endereço do painel. */
+const DA_LOJA = 'update_url' in chrome.runtime.getManifest();
+if (DA_LOJA) $('avancado').remove();
 
 async function servidor() {
+  if (DA_LOJA) return SITE;
   const { servidor: s } = await chrome.storage.local.get('servidor');
   return (s || SITE).replace(/\/$/, '');
 }
@@ -13,7 +17,7 @@ async function carregar() {
   $('dentro').classList.toggle('oculto', !conectada);
   $('nome').textContent = c.nome || '';
   $('ativo').checked = c.ativo !== false;
-  $('servidor').value = await servidor();
+  if ($('servidor')) $('servidor').value = await servidor();
   // Desconectada, o último status é velho (ex.: o 401 de quando o código deixou de valer) e só confunde.
   $('status').textContent = !conectada ? '' : c.status ? `${c.status.texto} (${new Date(c.status.em).toLocaleTimeString('pt-BR')})` : 'Sem atividade ainda.';
 }
@@ -52,7 +56,7 @@ $('sair').onclick = async () => {
   carregar();
 };
 
-$('salvarServidor').onclick = async () => {
+if ($('salvarServidor')) $('salvarServidor').onclick = async () => {
   const v = $('servidor').value.trim();
   await chrome.storage.local.set({ servidor: v || SITE, codigo: '', nome: '' });
   $('status').textContent = 'Endereço salvo. Entre de novo.';

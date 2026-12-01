@@ -24,7 +24,7 @@ import {
   UFS,
 } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
-import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
+import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
@@ -526,9 +526,9 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
             {!cliente.extensaoPareada ? (
               <p className="text-justify hyphens-auto">
-                <strong>O robô está desligado porque a extensão do Chrome ainda não entrou nesta conta.</strong> Para ligar: no Chrome, clique no ícone da extensão Prospecção OLX e
-                entre com <strong>{cliente.email}</strong> e a senha deste painel. Se ela já estiver conectada em outra conta, clique antes em Desconectar. Cada extensão trabalha para
-                uma conta só.
+                <strong>O robô está desligado porque a extensão do Chrome ainda não entrou nesta conta.</strong> Com ela instalada, clique no ícone dela na barra do Chrome (peça
+                de quebra-cabeça) e entre com <strong>{cliente.email}</strong> e a senha deste painel. Se ela já estiver conectada em outra conta, clique antes em Desconectar. Ainda
+                não instalou? Veja em Como ligar.
               </p>
             ) : (
               <p className="text-justify hyphens-auto">
@@ -1331,6 +1331,30 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
   );
 }
 
+/** O zip para carregar no modo do desenvolvedor: o único caminho até a loja aprovar, depois a alternativa. */
+function InstalacaoManual({ email }: { email: string }) {
+  return (
+    <>
+      <a href={ARQUIVO_EXTENSAO} download className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
+        <Download className="size-4" /> Baixar a extensão (versão {VERSAO_ATUAL_EXTENSAO})
+      </a>
+      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+        <li className="text-justify hyphens-auto">
+          Abra o arquivo baixado (no Mac, dois cliques no .zip, na pasta Downloads): sai uma pasta <strong>prospeccao-olx</strong>. Mova essa pasta para um lugar que você não vá
+          apagar, como Documentos.
+        </li>
+        <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>, no canto de cima.</li>
+        <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <strong>prospeccao-olx</strong>.</li>
+        <li className="text-justify hyphens-auto">
+          Fixe o ícone da extensão na barra (peça de quebra-cabeça), clique nele e entre com o <strong>mesmo e-mail e senha deste painel</strong> ({email}). Sem esse passo o robô
+          continua desligado.
+        </li>
+        <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
+      </ol>
+    </>
+  );
+}
+
 function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   const { estado, cliente } = dados;
   return (
@@ -1341,16 +1365,26 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
         janela pequena por trás, sem tirar você do que está fazendo, digita no ritmo de uma pessoa, mostra uma faixa azul com o botão Parar e fecha a janela no fim. Das 7h às 17h o
         Chrome precisa ficar aberto (pode ficar minimizado) e o computador ligado. Se a OLX bloquear ou pedir verificação, a extensão para sozinha e avisa: essa parte é sua.
       </p>
-      <a href={ARQUIVO_EXTENSAO} download className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
-        <Download className="size-4" /> Baixar a extensão (versão {VERSAO_ATUAL_EXTENSAO})
-      </a>
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-        <li>Descompacte o arquivo baixado numa pasta que você não vá apagar (por exemplo, Documentos).</li>
-        <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>, no canto de cima.</li>
-        <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta descompactada.</li>
-        <li>Fixe o ícone da extensão na barra, clique nele e entre com o <strong>mesmo e-mail e senha deste painel</strong> ({cliente.email}).</li>
-        <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
-      </ol>
+      {LOJA_EXTENSAO ? (
+        <>
+          <a href={LOJA_EXTENSAO} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
+            <Download className="size-4" /> Instalar pela Chrome Web Store
+          </a>
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+            <li>Na página da loja, clique em <strong>Usar no Chrome</strong> e confirme. O Chrome atualiza a extensão sozinho daí em diante.</li>
+            <li>Fixe o ícone da extensão na barra (peça de quebra-cabeça), clique nele e entre com o <strong>mesmo e-mail e senha deste painel</strong> ({cliente.email}).</li>
+            <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
+          </ol>
+          <details className="text-sm text-muted-foreground">
+            <summary className="cursor-pointer">Instalação manual, sem a loja</summary>
+            <div className="mt-3 space-y-3">
+              <InstalacaoManual email={cliente.email} />
+            </div>
+          </details>
+        </>
+      ) : (
+        <InstalacaoManual email={cliente.email} />
+      )}
       <div className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-3">
         <div>Pareada: <strong>{cliente.extensaoPareada ? 'sim' : 'ainda não'}</strong></div>
         <div>Última conversa: <strong>{estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}</strong> {viva && <span className="text-emerald-300">(ligada)</span>}</div>

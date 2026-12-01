@@ -10,14 +10,18 @@
  * verificação, a extensão avisa e o site pausa por 6 horas. Não há tentativa de contornar.
  */
 importScripts('paginas.js');
-try { importScripts('local.js'); } catch { /* sem arquivo local: usa o site */ }
 
 const SITE = 'https://www.sistemaseabra.com.br';
-const PADRAO = { servidor: self.OLX_URL_LOCAL || SITE, codigo: '', ativo: true };
+const PADRAO = { servidor: SITE, codigo: '', ativo: true };
 const VERSAO = chrome.runtime.getManifest().version;
+/** Instalada pela Chrome Web Store: o Chrome atualiza sozinho e o endereço do painel é sempre o do site. */
+const DA_LOJA = 'update_url' in chrome.runtime.getManifest();
 let ocupado = false;
 
-const cfg = async () => ({ ...PADRAO, ...(await chrome.storage.local.get(['servidor', 'codigo', 'ativo'])) });
+const cfg = async () => {
+  const c = { ...PADRAO, ...(await chrome.storage.local.get(['servidor', 'codigo', 'ativo'])) };
+  return DA_LOJA ? { ...c, servidor: SITE } : c;
+};
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const aleat = (a, b) => a + Math.random() * (b - a);
 const status = (s) => chrome.storage.local.set({ status: { texto: s, em: Date.now() } });
@@ -34,7 +38,7 @@ async function api(caminho, opcoes = {}) {
 const enviarResultado = (corpo) => api('resultado', { method: 'POST', body: JSON.stringify(corpo) });
 
 function avisar(titulo, mensagem, fixo = false) {
-  chrome.notifications.create({ type: 'basic', iconUrl: 'icone.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 });
+  chrome.notifications.create({ type: 'basic', iconUrl: 'icone-128.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 });
 }
 
 /**
@@ -201,6 +205,7 @@ async function tarefaMonitorar(t) {
 /** Autoatualização: se o manifest.json em disco tem versão diferente da que está carregada, recarrega a extensão.
  * Assim eu mudo os arquivos e subo a versão no manifest; o corretor não precisa clicar em "recarregar". */
 async function atualizarSePreciso() {
+  if (DA_LOJA) return;
   try {
     const r = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
     const emDisco = (await r.json()).version;
@@ -211,7 +216,7 @@ async function atualizarSePreciso() {
 /** Uma vez por dia, no máximo: avisa que há versão nova da extensão para baixar no painel. */
 async function avisarVersao(minima, atual) {
   const menor = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
-  if (!atual || !menor(VERSAO, atual)) return;
+  if (DA_LOJA || !atual || !menor(VERSAO, atual)) return; // da loja, o Chrome atualiza sozinho
   const { avisoVersaoEm } = await chrome.storage.local.get('avisoVersaoEm');
   const urgente = Boolean(minima) && menor(VERSAO, minima);
   if (avisoVersaoEm && Date.now() - avisoVersaoEm < (urgente ? 3_600_000 : 86_400_000)) return;
