@@ -58,7 +58,8 @@ export function parseDataAnuncio(texto: string | null | undefined, agora: number
     mes = d.getUTCMonth();
     dia = d.getUTCDate();
   } else {
-    const m = t.match(/(\d{1,2})\s+([a-zç]{3})/);
+    // "25 nov, 09:05" e, desde 01/12/2026 nos cards de produto, "18 de nov, 10:53".
+    const m = t.match(/(\d{1,2})\s+(?:de\s+)?([a-zç]{3})/);
     if (!m) return null;
     const i = MESES.indexOf(m[2]);
     if (i < 0) return null;
@@ -75,7 +76,7 @@ export function normalizarTitulo(t: string): string {
   return t.replace(/\s+/g, ' ').trim();
 }
 
-const LINHA_DATA = /^(hoje|ontem|\d{1,2}\s+[a-zç]{3}),?\s+\d{1,2}:\d{2}$/i;
+const LINHA_DATA = /^(hoje|ontem|\d{1,2}\s+(?:de\s+)?[a-zç]{3}\.?),?\s+\d{1,2}:\d{2}$/i;
 /** Linhas do card que não são cidade: botões, selos e marcações da OLX. */
 // Linhas do card que não são a cidade. As de "frete/parcelas/nota do vendedor" aparecem nos produtos em geral
 // (lidas na busca de "vara de pesca" em 30/11/2026: "em até 10x de R$ 120,00 sem juros", "Entrega Fácil", "5.0"); as de
