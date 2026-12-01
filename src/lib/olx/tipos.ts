@@ -185,6 +185,8 @@ export interface LeituraBusca {
   lidos: number;
   /** Cards que a leitura não entendeu (sem link ou sem título). */
   ilegiveis: number;
+  /** Cards da vitrine "Você pode gostar de…" (fora da busca): ignorados, só contados. */
+  sugestoes: number;
   /** De outra cidade que a OLX misturou na página: nem entram na lista. */
   foraDoLugar: number;
   /** Já estavam na lista de rodadas anteriores. */

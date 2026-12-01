@@ -826,11 +826,6 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
           <button type="button" onClick={() => escolher('fila')} className="text-left font-medium text-sky-200 hover:underline">
             Ensaio: {conta.fila} {conta.fila === 1 ? 'anúncio pronto' : 'anúncios prontos'} para receber a mensagem
           </button>
-          <p className={cn(texto, 'mt-1')}>
-            Nada foi enviado. A cada {cfg.monitoramento.buscarACadaMin} minutos o robô refaz as buscas e junta aqui os anúncios que passam nas suas regras, sem abrir o chat de ninguém
-            (para não esperar, use Buscar agora). Confira a lista e a mensagem de cada um. Para começar, abra Mensagem e horários e clique em Enviar: ele manda para eles um por um, no
-            ritmo configurado (até {cfg.ritmo.maxPorDia} por dia), e para os novos que forem aparecendo.
-          </p>
         </div>
       )}
       <Placar dados={dados} buscarAgora={buscarAgora} />
@@ -1428,11 +1423,6 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 
       <div className={cn('space-y-2 rounded-lg border p-4', cfg.modoSimulado ? 'border-sky-500/40' : 'border-red-500/50')}>
         <h2 className="font-medium">Modo de envio</h2>
-        <p className={texto}>
-          No ensaio o robô busca e filtra e só mapeia: junta em Resultados, como “Prontos para enviar”, os anúncios que passam nas suas regras, sem abrir o chat de ninguém. Hoje são{' '}
-          {prontos}. Confira a lista, descarte o que não quiser e clique em Enviar: a partir daí ele manda para eles um por um, no ritmo acima, e para os novos que forem aparecendo.
-          Se voltar para o ensaio, os envios param na hora.
-        </p>
         <div className="flex flex-wrap gap-2">
           <Button variant={cfg.modoSimulado ? 'default' : 'outline'} onClick={() => trocarModo(true)}>Ensaio (mapeia, não envia)</Button>
           <Button variant={!cfg.modoSimulado ? 'destructive' : 'outline'} onClick={() => trocarModo(false)}>Enviar</Button>
@@ -1471,11 +1461,6 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   return (
     <section className="max-w-3xl space-y-4 rounded-lg border border-border p-4">
       <h2 className="font-medium">Extensão do Chrome</h2>
-      <p className={texto}>
-        Quem trabalha na OLX é a extensão, dentro do seu Chrome, com a sua conta da OLX já logada. Eu não peço nem guardo a sua senha da OLX. A cada tarefa a extensão abre uma
-        janela pequena por trás, sem tirar você do que está fazendo, digita no ritmo de uma pessoa, mostra uma faixa azul com o botão Parar e fecha a janela no fim. Das 7h às 17h o
-        Chrome precisa ficar aberto (pode ficar minimizado) e o computador ligado. Se a OLX bloquear ou pedir verificação, a extensão para sozinha e avisa: essa parte é sua.
-      </p>
       {LOJA_EXTENSAO ? (
         <>
           <a href={LOJA_EXTENSAO} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
@@ -1501,10 +1486,6 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
         <div>Última conversa: <strong>{estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}</strong> {viva && <span className="text-emerald-300">(ligada)</span>}</div>
         <div>Versão instalada: <strong>{estado.extensaoVersao ?? '—'}</strong></div>
       </div>
-      <p className={texto}>
-        Cada conta tem um robô só, para a OLX não ver a mesma conta mandando mensagem de dois lugares. Para trocar de Chrome, entre pelo ícone da extensão no Chrome novo: o anterior
-        desliga sozinho.
-      </p>
     </section>
   );
 }

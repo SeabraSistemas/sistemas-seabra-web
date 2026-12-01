@@ -17,14 +17,20 @@ export async function registrarPresenca(clienteId: string, versao: string | null
 /** Intervalo entre duas páginas da mesma busca acima do qual começou outra rodada (as páginas vêm a segundos). */
 const NOVA_RODADA_MS = 5 * 60_000;
 
+/** Card da vitrine "Você pode gostar de…" que a OLX põe depois dos resultados: link curto www.olx.com.br/vi/<número>. */
+export function ehSugestaoDaOlx(url: string): boolean {
+  return /^https:\/\/www\.olx\.com\.br\/vi\/\d+(?:[/?#]|$)/.test(url);
+}
+
 /** Soma uma página ao placar da rodada (sem `antes`, a página abre uma rodada nova). */
 export function somarLeitura(antes: LeituraBusca | undefined, pagina: Omit<LeituraBusca, 'em' | 'porPagina'>, agora: number): LeituraBusca {
-  const b = antes ?? { em: agora, porPagina: [], lidos: 0, ilegiveis: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 };
+  const b = antes ?? { em: agora, porPagina: [], lidos: 0, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 };
   return {
     em: agora,
     porPagina: [...b.porPagina, pagina.lidos].slice(-24),
     lidos: b.lidos + pagina.lidos,
     ilegiveis: b.ilegiveis + pagina.ilegiveis,
+    sugestoes: (b.sugestoes ?? 0) + pagina.sugestoes,
     foraDoLugar: b.foraDoLugar + pagina.foraDoLugar,
     jaConhecidos: b.jaConhecidos + pagina.jaConhecidos,
     novos: b.novos + pagina.novos,
@@ -41,7 +47,11 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
   const cfg = await lerConfig(clienteId);
   const busca = cfg.buscas.find((b) => b.id === buscaId);
   if (!busca) return { novos: 0, aFila: 0 };
-  const lidos = cards.slice(0, 200);
+  // Depois dos resultados a OLX mostra "Você pode gostar de…": anúncios de outros lugares e preços, com link curto
+  // /vi/<número> (visto em 01/12/2026). Não são da busca: ficam de fora e não contam como card que não deu para ler.
+  const todos = cards.slice(0, 200);
+  const sugestoes = todos.filter((c) => ehSugestaoDaOlx(String(c.url))).length;
+  const lidos = todos.filter((c) => !ehSugestaoDaOlx(String(c.url)));
   const anuncios = lidos.map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
   const doLugar = cidadesDaPagina(busca.montada, pagina);
   const regras = doLugar ? { ...busca.regras, cidades: [] } : busca.regras;
@@ -74,7 +84,7 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
     },
     agora,
   );
-  const desta: Omit<LeituraBusca, 'em' | 'porPagina'> = { lidos: anuncios.length, ilegiveis: lidos.length - anuncios.length, foraDoLugar, jaConhecidos, novos: r.novos, prontos: r.aFila };
+  const desta: Omit<LeituraBusca, 'em' | 'porPagina'> = { lidos: anuncios.length, ilegiveis: lidos.length - anuncios.length, sugestoes, foraDoLugar, jaConhecidos, novos: r.novos, prontos: r.aFila };
   await atualizarEstado(clienteId, (e) => ({
     ...e,
     leituras: { ...e.leituras, [buscaId]: somarLeitura(agora - (e.ultimaBuscaEm[buscaId] ?? 0) > NOVA_RODADA_MS ? undefined : e.leituras[buscaId], desta, agora) },
