@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { contexto, falha, SEM_CACHE } from '@/lib/olx/acesso';
-import { atualizarLeads, gravarConfig } from '@/lib/olx/armazem';
+import { atualizarEstado, atualizarLeads, gravarConfig } from '@/lib/olx/armazem';
+import { buscasComRegrasNovas, esquecerIgnorados } from '@/lib/olx/funil';
 import { normalizarConfig } from '@/lib/olx/config';
 
 export const runtime = 'nodejs';
@@ -27,6 +28,13 @@ export async function PUT(request: Request) {
         leads: leads.map((l) => (l.status === 'enviado' && !l.real ? { ...l, status: 'fila' as const, enviadoEm: null, mensagem: null, tentativas: 0, motivo: null } : l)),
         resultado: null,
       }));
+    }
+    // Mudou o que a busca exige: os anúncios que ela tinha ignorado são lidos de novo com as regras novas, e a busca
+    // roda já na próxima rodada do robô (sem esperar o intervalo de releitura).
+    const mudadas = buscasComRegrasNovas(antes, nova);
+    if (mudadas.length > 0) {
+      await atualizarLeads(id, (leads) => ({ leads: esquecerIgnorados(leads, mudadas).leads, resultado: null }));
+      await atualizarEstado(id, (e) => ({ ...e, ultimaBuscaEm: Object.fromEntries(Object.entries(e.ultimaBuscaEm).filter(([b]) => !mudadas.includes(b))) }));
     }
     // Avisa o que a normalização mudou de forma relevante (busca que não é da OLX cai sem barulho).
     const pedidas = Array.isArray((corpo as { buscas?: unknown[] })?.buscas) ? (corpo as { buscas: unknown[] }).buscas.length : 0;

@@ -9,7 +9,7 @@ import { avisoRelato } from '@/lib/olx/telegram';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
-import { expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
+import { buscasComRegrasNovas, esquecerIgnorados, expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
@@ -733,4 +733,16 @@ test('ponte: o painel conecta a extensão de um cliente sem outra extensão trab
   // Sinal recente de uma extensão que já foi desligada (sem código no banco) não segura a conta.
   assert.deepEqual(decidirPonte(cliente, { extensaoVistaEm: agora - 60_000 }, agora), { conectar: true });
   assert.deepEqual(decidirPonte({ papel: 'admin', extTokenHash: null }, { extensaoVistaEm: null }, agora), { conectar: false, motivo: 'admin' });
+});
+
+test('regras da busca mudaram: os ignorados dela são esquecidos para a próxima leitura reavaliar com o card inteiro', () => {
+  const base = normalizarConfig({ buscas: [{ id: 'b1', nome: 'Vara', url: 'https://www.olx.com.br/estado-sc?q=vara', regras: { palavrasObrigatorias: ['Vara', 'Vara de pesca'] } }, { id: 'b2', nome: 'Outra', url: 'https://www.olx.com.br/estado-sc?q=molinete' }] });
+  const nova = normalizarConfig({ ...base, buscas: base.buscas.map((b) => (b.id === 'b1' ? { ...b, regras: { ...b.regras, palavrasObrigatorias: ['Vara'] } } : b)) });
+  assert.deepEqual(buscasComRegrasNovas(base, nova), ['b1']);
+  assert.deepEqual(buscasComRegrasNovas(base, normalizarConfig(JSON.parse(JSON.stringify(base)))), []);
+  const lead = (id: string, buscaId: string, status: Lead['status'], enviadoEm: number | null = null): Lead => ({ id, url: `https://sc.olx.com.br/x-${id}`, titulo: 't', preco: 70, cidade: 'Florianópolis', buscaId, status, motivo: null, encontradoEm: 1, enviadoEm, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
+  const leads = [lead('1', 'b1', 'ignorado'), lead('2', 'b1', 'fila'), lead('3', 'b2', 'ignorado'), lead('4', 'b1', 'enviado', 5)];
+  const r = esquecerIgnorados(leads, ['b1']);
+  assert.equal(r.esquecidos, 1);
+  assert.deepEqual(r.leads.map((l) => l.id), ['2', '3', '4']);
 });
