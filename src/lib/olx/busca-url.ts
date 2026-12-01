@@ -5,6 +5,7 @@ import type { CategoriaOlx, FiltrosBusca, Municipio, NegocioImovel, Regras, Tipo
  * Endereços da busca na OLX a partir dos campos do painel. Tudo conferido no site em 30/11/2026:
  *
  *   carros     /autos-e-pecas/carros-vans-e-utilitarios[/<marca>[/<modelo>]]/estado-<uf>[/<município>]
+ *              (várias marcas ou modelos: um endereço para cada, vezes cada lugar)
  *   motos      /autos-e-pecas/motos/estado-<uf>        caminhões  /autos-e-pecas/caminhoes/estado-<uf>
  *   imóveis    /imoveis/<venda|aluguel>[/<apartamentos|casas>]/estado-<uf>[/<município>]
  *   qualquer   /estado-<uf>   (sem estado: /brasil, ou só o caminho da categoria)
@@ -82,15 +83,26 @@ export function caminhoMunicipio(m: Municipio): string | null {
   return slug ? `estado-${uf}/${slug}` : null;
 }
 
-/** Caminho da categoria (sem o estado). */
-function caminhoCategoria(f: FiltrosBusca): string {
+/** Limites da escolha de carros: cada marca e cada modelo multiplica os endereços pelos lugares. */
+export const MAX_MARCAS = 10;
+export const MAX_MODELOS = 20;
+
+/**
+ * Caminhos da categoria (sem o estado). Carros: um por modelo escolhido ("/toyota/hilux") e um por marca marcada
+ * sem modelo ("/honda"); sem marca, a categoria inteira. As outras categorias têm um caminho só.
+ */
+export function caminhosCategoria(f: Pick<FiltrosBusca, 'categoria' | 'marcas' | 'modelos' | 'negocio' | 'tipoImovel'>): string[] {
   if (f.categoria === 'carros') {
-    const marca = slugValido(f.marca);
-    const modelo = marca ? slugValido(f.modelo) : null;
-    return [CATEGORIAS.carros.caminho, marca, modelo].filter(Boolean).join('/');
+    const base = CATEGORIAS.carros.caminho;
+    const marcas = [...new Set(f.marcas.map(slugValido).filter((m): m is string => m != null))];
+    if (marcas.length === 0) return [base];
+    return marcas.flatMap((marca) => {
+      const modelos = [...new Set(f.modelos.filter((m) => m.marca === marca).map((m) => slugValido(m.modelo)).filter((m): m is string => m != null))];
+      return modelos.length > 0 ? modelos.map((modelo) => `${base}/${marca}/${modelo}`) : [`${base}/${marca}`];
+    });
   }
-  if (f.categoria === 'imoveis') return ['imoveis', f.negocio, f.tipoImovel === 'todos' ? null : f.tipoImovel].filter(Boolean).join('/');
-  return CATEGORIAS[f.categoria].caminho;
+  if (f.categoria === 'imoveis') return [['imoveis', f.negocio, f.tipoImovel === 'todos' ? null : f.tipoImovel].filter(Boolean).join('/')];
+  return [CATEGORIAS[f.categoria].caminho];
 }
 
 type RegrasUrl = Pick<Regras, 'precoMin' | 'precoMax' | 'apenasParticular' | 'anoMin' | 'anoMax' | 'kmMax'>;
@@ -169,12 +181,11 @@ export function cidadesDaPagina(f: Pick<FiltrosBusca, 'municipios'> | null, url:
   return daqui.length > 0 ? aceitas(daqui) : null;
 }
 
-/** Um endereço por lugar (município ou estado inteiro), ou um só, do Brasil inteiro. */
+/** Um endereço por modelo (ou marca) e por lugar (município ou estado inteiro); sem lugar, o Brasil inteiro. */
 export function montarUrlsBusca(f: FiltrosBusca, r: RegrasUrl): string[] {
-  const caminho = caminhoCategoria(f);
   const escolhidos = lugaresBusca(f);
-  const lugares: (string | null)[] = escolhidos.length > 0 ? escolhidos : [caminho ? null : 'brasil'];
-  return lugares.map((lugar) => {
+  const pares = caminhosCategoria(f).flatMap((caminho) => (escolhidos.length > 0 ? escolhidos : [caminho ? null : 'brasil']).map((lugar) => [caminho, lugar] as const));
+  return pares.map(([caminho, lugar]) => {
     const u = new URL(`https://www.olx.com.br/${[caminho, lugar].filter(Boolean).join('/')}`);
     const termo = f.termo.trim().replace(/\s+/g, ' ');
     if (termo) u.searchParams.set('q', termo);
@@ -195,16 +206,67 @@ export function montarUrlsBusca(f: FiltrosBusca, r: RegrasUrl): string[] {
 export const montarUrlBusca = (f: FiltrosBusca, r: RegrasUrl): string => montarUrlsBusca(f, r)[0];
 
 /** Busca montada vazia, para "Nova busca" e para completar documento antigo. */
-export const filtrosVazios = (categoria: CategoriaOlx = 'carros'): FiltrosBusca => ({ categoria, ufs: [], municipios: [], termo: '', marca: null, modelo: null, negocio: 'venda', tipoImovel: 'apartamentos' });
+export const filtrosVazios = (categoria: CategoriaOlx = 'carros'): FiltrosBusca => ({ categoria, ufs: [], municipios: [], termo: '', marcas: [], modelos: [], negocio: 'venda', tipoImovel: 'apartamentos' });
+
+const nomeMarca = (slug: string): string => MARCAS_CARRO.find((m) => m.slug === slug)?.nome ?? slug;
+const nomeModelo = (marca: string, modelo: string): string => MARCAS_CARRO.find((m) => m.slug === marca)?.modelos.find((m) => m.slug === modelo)?.nome ?? modelo;
+
+/** Os carros escolhidos, na ordem das marcas: "Toyota Hilux", "Honda" (marca inteira). `curto` tira a marca do modelo. */
+function veiculos(f: Pick<FiltrosBusca, 'categoria' | 'marcas' | 'modelos'>, curto = false): string[] {
+  if (f.categoria !== 'carros') return [];
+  return f.marcas.flatMap((marca) => {
+    const modelos = f.modelos.filter((m) => m.marca === marca);
+    if (modelos.length === 0) return [nomeMarca(marca)];
+    return modelos.map((m) => (curto ? nomeModelo(marca, m.modelo) : `${nomeMarca(marca)} ${nomeModelo(marca, m.modelo)}`));
+  });
+}
+
+/** "Hilux · Joinville (SC)" quando a busca tem mais de um carro; senão só o lugar (ver rotuloLugar). */
+export function rotuloEndereco(url: string, f: FiltrosBusca | null): string {
+  const lugar = rotuloLugar(url, f);
+  if (!f || caminhosCategoria(f).length < 2) return lugar;
+  try {
+    const partes = new URL(url).pathname.split('/').filter(Boolean);
+    const i = partes.indexOf('carros-vans-e-utilitarios');
+    if (i < 0) return lugar;
+    const depois = partes.slice(i + 1);
+    const fim = depois.findIndex((p) => p.startsWith('estado-'));
+    const [marca, modelo] = fim < 0 ? depois : depois.slice(0, fim);
+    if (!marca) return lugar;
+    return `${modelo ? nomeModelo(marca, modelo) : nomeMarca(marca)} · ${lugar}`;
+  } catch {
+    return lugar;
+  }
+}
+
+/**
+ * Nome que a busca ganha sozinha enquanto o cliente não escreve outro ("Hilux, Corolla · Joinville, SC").
+ * O painel troca o nome a cada mudança nos campos só se o nome atual ainda é o automático.
+ */
+export function nomeAutomatico(f: FiltrosBusca): string {
+  const lista = (xs: string[], n = 2) => (xs.length > n ? `${xs.slice(0, n).join(', ')} +${xs.length - n}` : xs.join(', '));
+  const termo = f.termo.trim();
+  const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const oque =
+    f.categoria === 'carros'
+      ? lista(veiculos(f, true)) || (termo ? `Carros: ${termo}` : 'Carros')
+      : f.categoria === 'imoveis'
+        ? `${f.tipoImovel === 'casas' ? 'Casas' : f.tipoImovel === 'apartamentos' ? 'Apartamentos' : 'Imóveis'} ${f.negocio === 'venda' ? 'à venda' : 'para alugar'}`
+        : f.categoria === 'todas'
+          ? maiuscula(termo) || 'Qualquer produto'
+          : termo
+            ? `${CATEGORIAS[f.categoria].nome}: ${termo}`
+            : CATEGORIAS[f.categoria].nome;
+  const onde = lista([...f.municipios.map((m) => m.nome), ...ufsInteiras(f).map((u) => u.toUpperCase())]) || 'Brasil';
+  return `${oque} · ${onde}`.slice(0, 80);
+}
 
 /** Descrição curta para a lista de buscas ("Toyota Hilux · SC, PR · até R$ 300.000 · 2018–2022"). */
 export function descreverBusca(f: FiltrosBusca, r: Regras): string {
-  const marca = f.marca ? MARCAS_CARRO.find((m) => m.slug === f.marca) : null;
-  const modelo = marca && f.modelo ? marca.modelos.find((m) => m.slug === f.modelo) : null;
   const oque =
     f.categoria === 'imoveis'
       ? `${f.tipoImovel === 'todos' ? 'Imóveis' : TIPOS_IMOVEL[f.tipoImovel]} para ${f.negocio === 'venda' ? 'comprar' : 'alugar'}`
-      : [marca?.nome, modelo?.nome].filter(Boolean).join(' ') || CATEGORIAS[f.categoria].nome;
+      : veiculos(f).join(', ') || CATEGORIAS[f.categoria].nome;
   const partes = [f.termo.trim() ? `${oque} · "${f.termo.trim()}"` : oque];
   const onde = [...f.municipios.map((m) => m.nome), ...ufsInteiras(f).map((u) => u.toUpperCase())];
   partes.push(onde.length > 0 ? onde.join(', ') : 'Brasil');

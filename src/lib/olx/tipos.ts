@@ -50,6 +50,11 @@ export interface Municipio {
   nome: string;
 }
 
+export interface ModeloCarro {
+  marca: string;
+  modelo: string;
+}
+
 /** Busca montada pelos campos do painel; os endereços da OLX saem daqui (ver busca-url.ts). */
 export interface FiltrosBusca {
   categoria: CategoriaOlx;
@@ -59,9 +64,10 @@ export interface FiltrosBusca {
   municipios: Municipio[];
   /** O que se digitaria na caixa de busca da OLX ("hilux", "vara de pesca", "frente mar"). */
   termo: string;
-  /** Carros: marca e modelo como a OLX escreve no endereço ("toyota", "hilux"). null = todas/todos. */
-  marca: string | null;
-  modelo: string | null;
+  /** Carros: marcas como a OLX escreve no endereço ("toyota"). Vazio = todas. */
+  marcas: string[];
+  /** Carros: modelos escolhidos ("toyota" + "hilux"). Marca marcada sem modelo vai inteira. */
+  modelos: ModeloCarro[];
   /** Imóveis. */
   negocio: NegocioImovel;
   tipoImovel: TipoImovel;

@@ -6,7 +6,22 @@ import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, Circle, CircleCheck
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { CATEGORIAS, descreverBusca, filtrosVazios, MAX_PAGINAS_RODADA, montarUrlsBusca, NEGOCIOS, porRodada, rotuloLugar, TIPOS_IMOVEL, ufsInteiras, UFS } from '@/lib/olx/busca-url';
+import {
+  CATEGORIAS,
+  descreverBusca,
+  filtrosVazios,
+  MAX_MARCAS,
+  MAX_MODELOS,
+  MAX_PAGINAS_RODADA,
+  montarUrlsBusca,
+  NEGOCIOS,
+  nomeAutomatico,
+  porRodada,
+  rotuloEndereco,
+  TIPOS_IMOVEL,
+  ufsInteiras,
+  UFS,
+} from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
 import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -137,6 +152,40 @@ function Rotulo({ texto: t, children, dica, info }: { texto: string; children: R
       {children}
       {dica && <span className="block text-xs text-muted-foreground/80">{dica}</span>}
     </Caixa>
+  );
+}
+
+/**
+ * Faixa que pode ficar em aberto (ano, km): com "Qualquer" marcado os campos somem e o valor é apagado.
+ * Desmarcar mostra os campos vazios; o estado "aberto" é só da tela, porque vazio e "qualquer" são a mesma coisa.
+ */
+function FaixaLivre({ titulo, qualquer, caixa, vazio, limpar, children }: { titulo: string; qualquer: string; caixa?: string; vazio: boolean; limpar: () => void; children: React.ReactNode }) {
+  const [aberta, setAberta] = useState(false);
+  const livre = vazio && !aberta;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">{titulo}</span>
+        <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={livre}
+            onChange={(e) => {
+              setAberta(!e.target.checked);
+              if (e.target.checked) limpar();
+            }}
+          />
+          {qualquer}
+        </label>
+      </div>
+      {livre ? (
+        <button type="button" onClick={() => setAberta(true)} className="flex h-9 w-full items-center truncate whitespace-nowrap rounded-md border border-dashed border-border px-2 text-sm text-muted-foreground hover:text-foreground">
+          {caixa ?? qualquer}
+        </button>
+      ) : (
+        children
+      )}
+    </div>
   );
 }
 
@@ -286,9 +335,23 @@ function Etiquetas({ valor, onChange, placeholder, max = 20 }: { valor: string[]
 
 const MAX_VARIACOES = 10;
 
-/** Variações da mensagem, uma caixa para cada; cada envio sorteia uma. Sem quebra de linha (vai numa mensagem só). */
-function Variacoes({ valor, onChange, minimo, vazio }: { valor: string[]; onChange: (v: string[]) => void; minimo: number; vazio?: React.ReactNode }) {
+type Exemplo = { titulo: string; cidade: string; preco: number };
+/** Anúncio de mentira para a prévia da mensagem. */
+const EXEMPLO: Record<'carros' | 'imoveis' | 'produto', Exemplo> = {
+  carros: { titulo: 'Toyota Hilux CD SRX 4X4 2024', cidade: 'Joinville', preco: 275900 },
+  imoveis: { titulo: 'Apartamento 2 quartos com suíte no Centro', cidade: 'Joinville', preco: 450000 },
+  produto: { titulo: 'Vara de pesca Shimano 1,80 m', cidade: 'Joinville', preco: 350 },
+};
+
+/**
+ * Variações da mensagem, uma caixa para cada; cada envio sorteia uma. Sem quebra de linha (vai numa mensagem
+ * só). Embaixo, a prévia de cada variação com um anúncio de exemplo.
+ */
+function Variacoes({ valor, onChange, minimo, vazio, exemplo }: { valor: string[]; onChange: (v: string[]) => void; minimo: number; vazio?: React.ReactNode; exemplo: Exemplo }) {
   const desconhecidas = [...new Set(valor.flatMap(variaveisDesconhecidas))];
+  const escritas = valor.map((v, i) => ({ v, i })).filter((x) => x.v.trim());
+  // A prévia sorteia as palavras entre colchetes; "Sortear de novo" refaz o sorteio.
+  const [sorteio, setSorteio] = useState(0);
   return (
     <div className="space-y-3">
       {valor.length === 0 && vazio}
@@ -312,6 +375,21 @@ function Variacoes({ valor, onChange, minimo, vazio }: { valor: string[]; onChan
         </div>
       ))}
       {desconhecidas.length > 0 && <p className="text-sm text-amber-300">Variável que não existe: {desconhecidas.map((v) => `{${v}}`).join(', ')}. Ela iria como está para o anunciante.</p>}
+      {escritas.length > 0 && (
+        <div className="space-y-1.5 rounded-md bg-muted/40 p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>Prévia com um anúncio de exemplo ({exemplo.titulo})</span>
+            <button type="button" className="underline hover:text-foreground" onClick={() => setSorteio(sorteio + 1)}>
+              Sortear de novo
+            </button>
+          </div>
+          {escritas.map(({ v, i }) => (
+            <p key={`${i}-${sorteio}`} className="text-justify hyphens-auto">
+              <span className="mr-1 text-xs text-muted-foreground">{i + 1}.</span>“{renderizar(v, exemplo)}”
+            </p>
+          ))}
+        </div>
+      )}
       {valor.length < MAX_VARIACOES ? (
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...valor, ''])}>
           <Plus className="size-4" /> {valor.length === 0 ? 'Escrever mensagem só para esta busca' : 'Adicionar variação'}
@@ -682,6 +760,8 @@ const NOME_UF = new Map(UFS.map((u) => [u.uf, u.nome]));
 const ORDEM_UF = new Map(UFS.map((u, i) => [u.uf, i]));
 const OPCOES_UF: Opcao[] = UFS.map((u) => ({ valor: u.uf, rotulo: `${u.nome} (${u.uf.toUpperCase()})` }));
 const chaveMun = (uf: string, nome: string) => `${uf}|${nome}`;
+const OPCOES_MARCA: Opcao[] = MARCAS_CARRO.map((x) => ({ valor: x.slug, rotulo: x.nome }));
+const chaveModelo = (marca: string, modelo: string) => `${marca}/${modelo}`;
 
 /** Estados (um ou vários) e, se quiser, municípios desses estados — tudo em listas de marcar. */
 function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
@@ -770,34 +850,79 @@ function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
 
 /** Categoria e o que buscar nela: marca e modelo (carros), venda ou aluguel e tipo (imóveis), palavra-chave. */
 function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
-  const marca = m.categoria === 'carros' ? marcaPorSlug(m.marca) : null;
+  const carros = m.categoria === 'carros';
+  const marcasMarcadas = new Set(m.marcas);
+  const modelosMarcados = new Set(m.modelos.map((x) => chaveModelo(x.marca, x.modelo)));
+  const comLista = m.marcas.map(marcaPorSlug).filter((x): x is NonNullable<typeof x> => x != null && x.modelos.length > 0);
+  const semLista = m.marcas.map(marcaPorSlug).filter((x) => x != null && x.modelos.length === 0).map((x) => x!.nome);
+  const opcoesModelo: Opcao[] = comLista.flatMap((x) => x.modelos.map((o) => ({ valor: chaveModelo(x.slug, o.slug), rotulo: o.nome, grupo: comLista.length > 1 ? x.nome : undefined })));
+
+  function trocarMarca(slug: string) {
+    if (marcasMarcadas.has(slug)) return mudar({ marcas: m.marcas.filter((x) => x !== slug), modelos: m.modelos.filter((x) => x.marca !== slug) });
+    if (m.marcas.length >= MAX_MARCAS) return;
+    mudar({ marcas: [...m.marcas, slug] });
+  }
+  function trocarModelo(chave: string) {
+    const [marca, modelo] = chave.split('/');
+    if (modelosMarcados.has(chave)) return mudar({ modelos: m.modelos.filter((x) => chaveModelo(x.marca, x.modelo) !== chave) });
+    if (m.modelos.length >= MAX_MODELOS) return;
+    mudar({ modelos: [...m.modelos, { marca, modelo }] });
+  }
+  const resumoMarcas =
+    m.marcas.length === 0 ? 'Todas as marcas' : m.marcas.length <= 3 ? m.marcas.map((s) => marcaPorSlug(s)?.nome ?? s).join(', ') : `${m.marcas.length} marcas`;
+  const resumoModelos = m.modelos.length === 0 ? 'Todos os modelos' : `${m.modelos.length} ${m.modelos.length === 1 ? 'modelo marcado' : 'modelos marcados'}`;
+
   return (
     <div className="grid gap-3 sm:grid-cols-3">
       <Rotulo texto="Categoria">
-        <select className={campo} value={m.categoria} onChange={(e) => mudar({ categoria: e.target.value as CategoriaOlx, marca: null, modelo: null })}>
+        <select className={campo} value={m.categoria} onChange={(e) => mudar({ categoria: e.target.value as CategoriaOlx, marcas: [], modelos: [] })}>
           {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
         </select>
       </Rotulo>
 
-      {m.categoria === 'carros' && (
+      {carros && (
         <>
-          <Rotulo texto="Marca">
-            <select className={campo} value={m.marca ?? ''} onChange={(e) => mudar({ marca: e.target.value || null, modelo: null })}>
-              <option value="">Todas as marcas</option>
-              {MARCAS_CARRO.map((x) => <option key={x.slug} value={x.slug}>{x.nome}</option>)}
-            </select>
+          <Rotulo
+            texto="Marcas"
+            dica={m.marcas.length >= MAX_MARCAS ? `Limite de ${MAX_MARCAS} marcas por busca.` : undefined}
+            info={[
+              'Marque uma ou mais marcas. Sem nenhuma marcada, vale qualquer marca.',
+              'Para escolher modelos, abra a lista de modelos ao lado: ela mostra só os modelos das marcas marcadas. Marca marcada sem nenhum modelo é buscada inteira.',
+            ]}
+          >
+            <ListaMarcar resumo={resumoMarcas} opcoes={OPCOES_MARCA} marcados={marcasMarcadas} alternar={trocarMarca} limpar={() => mudar({ marcas: [], modelos: [] })} filtro="Achar a marca…" />
           </Rotulo>
-          {marca && marca.modelos.length > 0 ? (
-            <Rotulo texto="Modelo">
-              <select className={campo} value={m.modelo ?? ''} onChange={(e) => mudar({ modelo: e.target.value || null })}>
-                <option value="">Todos os modelos</option>
-                {marca.modelos.map((x) => <option key={x.slug} value={x.slug}>{x.nome}</option>)}
-              </select>
-            </Rotulo>
-          ) : (
-            <Rotulo texto="Modelo (opcional)" dica={marca ? 'Escreva o modelo: ele vai na busca da OLX.' : 'Escolha a marca para ver os modelos, ou escreva aqui.'}>
-              <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} placeholder="Ex.: hilux srx" />
-            </Rotulo>
+          <Rotulo
+            texto="Modelos (opcional)"
+            dica={
+              m.modelos.length >= MAX_MODELOS
+                ? `Limite de ${MAX_MODELOS} modelos por busca.`
+                : semLista.length > 0
+                  ? `${semLista.join(', ')}: sem lista de modelos aqui; vai a marca inteira. Para um modelo, escreva em Palavra-chave.`
+                  : undefined
+            }
+            info={[
+              'A lista mostra os modelos das marcas marcadas. Marque quantos quiser; marca sem nenhum modelo marcado é buscada inteira.',
+              'Cada modelo é uma busca à parte na OLX, em cada lugar. Muitos modelos com muitos lugares fazem o robô revezar entre as rodadas, então ele demora mais para passar por todos.',
+            ]}
+          >
+            <ListaMarcar
+              resumo={resumoModelos}
+              opcoes={opcoesModelo}
+              marcados={modelosMarcados}
+              alternar={trocarModelo}
+              limpar={() => mudar({ modelos: [] })}
+              filtro="Achar o modelo…"
+              bloqueio={m.marcas.length === 0 ? 'Marque a marca primeiro' : comLista.length === 0 ? 'Sem lista de modelos para essa marca' : null}
+            />
+          </Rotulo>
+          {m.modelos.length > 0 && (
+            <div className="sm:col-span-3">
+              <Chips
+                itens={m.modelos.map((x) => ({ chave: chaveModelo(x.marca, x.modelo), rotulo: `${marcaPorSlug(x.marca)?.nome ?? x.marca} ${marcaPorSlug(x.marca)?.modelos.find((o) => o.slug === x.modelo)?.nome ?? x.modelo}` }))}
+                tirar={trocarModelo}
+              />
+            </div>
           )}
         </>
       )}
@@ -821,22 +946,22 @@ function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
         </>
       )}
 
-      {(m.categoria !== 'carros' || (marca != null && marca.modelos.length > 0)) && (
-        <Rotulo
-          texto={m.categoria === 'todas' ? 'O que buscar' : 'Palavra-chave (opcional)'}
-          dica={
-            m.categoria === 'todas'
-              ? m.termo.trim()
-                ? 'O que você digitaria na busca da OLX.'
-                : 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.'
-              : m.categoria === 'imoveis'
-                ? 'Ex.: frente mar, piscina, nome do bairro.'
+      <Rotulo
+        texto={m.categoria === 'todas' ? 'O que buscar' : 'Palavra-chave (opcional)'}
+        dica={
+          m.categoria === 'todas'
+            ? m.termo.trim()
+              ? 'O que você digitaria na busca da OLX.'
+              : 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.'
+            : m.categoria === 'imoveis'
+              ? 'Ex.: frente mar, piscina, nome do bairro.'
+              : carros && m.marcas.length > 1
+                ? 'Vale para todas as marcas marcadas. Ex.: 4x4, diesel, automático.'
                 : 'Ex.: 4x4, diesel, automático.'
-          }
-        >
-          <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} />
-        </Rotulo>
-      )}
+        }
+      >
+        <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} />
+      </Rotulo>
     </div>
   );
 }
@@ -844,7 +969,7 @@ function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
 function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config) => void }) {
   const nova = (): Busca => ({
     id: `busca${Date.now().toString(36)}`,
-    nome: 'Nova busca',
+    nome: nomeAutomatico(filtrosVazios()),
     ativa: true,
     montada: filtrosVazios(),
     url: '',
@@ -855,7 +980,14 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
   });
   const editar = (i: number, f: (b: Busca) => Busca) => mexer((c) => ({ ...c, buscas: c.buscas.map((b, j) => (j === i ? f(b) : b)) }));
   const regra = (i: number, p: Partial<Busca['regras']>) => editar(i, (x) => ({ ...x, regras: { ...x.regras, ...p } }));
-  const filtro = (i: number, p: Partial<FiltrosBusca>) => editar(i, (x) => (x.montada ? { ...x, montada: { ...x.montada, ...p } } : x));
+  // Enquanto o nome é o automático (ou está vazio), ele acompanha os campos; escrito à mão, fica.
+  const filtro = (i: number, p: Partial<FiltrosBusca>) =>
+    editar(i, (x) => {
+      if (!x.montada) return x;
+      const montada = { ...x.montada, ...p };
+      const automatico = !x.nome.trim() || x.nome === 'Nova busca' || x.nome === nomeAutomatico(x.montada);
+      return { ...x, montada, nome: automatico ? nomeAutomatico(montada) : x.nome };
+    });
 
   return (
     <section className="space-y-4">
@@ -870,7 +1002,21 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
         return (
           <div key={b.id} className="space-y-4 rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-center gap-3">
-              <Input value={b.nome} onChange={(e) => editar(i, (x) => ({ ...x, nome: e.target.value }))} className="max-w-xs" />
+              <div className="flex w-full max-w-sm items-center gap-1">
+                <Input
+                  value={b.nome}
+                  aria-label="Nome da busca"
+                  placeholder={m ? nomeAutomatico(m) : 'Nome da busca'}
+                  onChange={(e) => editar(i, (x) => ({ ...x, nome: e.target.value }))}
+                  onBlur={() => editar(i, (x) => (x.nome.trim() ? x : { ...x, nome: x.montada ? nomeAutomatico(x.montada) : `Busca ${i + 1}` }))}
+                />
+                <Explica
+                  partes={[
+                    'O nome é só para você achar a busca nos resultados e na planilha; o vendedor não vê.',
+                    'Enquanto você não escreve outro, ele se monta sozinho com o que você marcou (o que buscar e onde) e muda junto com os campos. Escreveu um nome seu, ele fica.',
+                  ]}
+                />
+              </div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={b.ativa} onChange={(e) => editar(i, (x) => ({ ...x, ativa: e.target.checked }))} /> Ativa</label>
               <Button size="sm" variant="ghost" className="ml-auto text-red-300" onClick={() => window.confirm(`Remover a busca “${b.nome}”?`) && mexer((c) => ({ ...c, buscas: c.buscas.filter((_, j) => j !== i) }))}><Trash2 className="size-4" /> Remover</Button>
             </div>
@@ -902,9 +1048,17 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               <Rotulo texto="Valor até (R$)"><Numero valor={b.regras.precoMax} onChange={(n) => regra(i, { precoMax: n })} /></Rotulo>
               {veiculo && (
                 <>
-                  <Rotulo texto="Ano de"><Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} placeholder="2018" /></Rotulo>
-                  <Rotulo texto="Ano até"><Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} placeholder="2024" /></Rotulo>
-                  <Rotulo texto="Km até"><Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} /></Rotulo>
+                  <div className="sm:col-span-2">
+                    <FaixaLivre titulo="Ano" qualquer="Qualquer ano" vazio={b.regras.anoMin == null && b.regras.anoMax == null} limpar={() => regra(i, { anoMin: null, anoMax: null })}>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} placeholder="de (ex.: 2018)" aria-label="Ano de" />
+                        <Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} placeholder="até (ex.: 2024)" aria-label="Ano até" />
+                      </div>
+                    </FaixaLivre>
+                  </div>
+                  <FaixaLivre titulo="Km até" qualquer="Qualquer km" vazio={b.regras.kmMax == null} limpar={() => regra(i, { kmMax: null })}>
+                    <Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} placeholder="Ex.: 100000" aria-label="Km até" />
+                  </FaixaLivre>
                 </>
               )}
               <Rotulo texto="Publicado há até (dias)"><Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} /></Rotulo>
@@ -956,9 +1110,9 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               </div>
             </div>
             <Rotulo
-              texto="Mensagem desta busca"
+              texto="Mensagem própria desta busca (opcional)"
               info={[
-                'É a primeira mensagem que o robô manda para o vendedor de cada anúncio que passou nos filtros.',
+                'É a primeira mensagem que o robô manda para o vendedor de cada anúncio desta busca que passou nos filtros. Serve quando esta busca pede um recado diferente do padrão (ex.: uma busca de imóveis e outra de carros).',
                 'Escreva o mesmo recado de jeitos diferentes, uma variação em cada caixa. A cada envio o robô sorteia uma delas. Assim as mensagens não saem todas iguais, e mensagem igual repetida em massa é justamente o que a OLX trata como spam. Quanto mais variações, melhor; o limite é 10.',
                 'Use {titulo}, {cidade} e {preco} para puxar os dados do anúncio, e [Olá|Oi|Bom dia] para o robô sortear uma das palavras.',
                 'Sem nenhuma variação aqui, esta busca usa a mensagem padrão da aba Mensagem e horários.',
@@ -967,8 +1121,9 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               <Variacoes
                 valor={b.mensagens}
                 minimo={0}
+                exemplo={m?.categoria === 'imoveis' ? EXEMPLO.imoveis : m?.categoria === 'todas' ? EXEMPLO.produto : EXEMPLO.carros}
                 onChange={(v) => editar(i, (x) => ({ ...x, mensagens: v }))}
-                vazio={<p className="text-xs text-muted-foreground">Usando a mensagem padrão (aba Mensagem e horários).</p>}
+                vazio={<p className="text-xs text-muted-foreground">Esta busca usa a mensagem padrão, que fica na aba Mensagem e horários.</p>}
               />
             </Rotulo>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -989,11 +1144,11 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
                 {urls.length > 1 && <span>Ver na OLX:</span>}
                 {urls.slice(0, 10).map((u) => (
                   <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
-                    {urls.length === 1 ? 'Ver esta busca na OLX' : rotuloLugar(u, m)} <ExternalLink className="size-3" />
+                    {urls.length === 1 ? 'Ver esta busca na OLX' : rotuloEndereco(u, m)} <ExternalLink className="size-3" />
                   </a>
                 ))}
                 {urls.length > 10 && <span>e mais {urls.length - 10}</span>}
-                {urls.length > porRodada(b.maxPaginas) && <span>· {urls.length} lugares: o robô lê {porRodada(b.maxPaginas)} por rodada e reveza</span>}
+                {urls.length > porRodada(b.maxPaginas) && <span>· {urls.length} endereços: o robô lê {porRodada(b.maxPaginas)} por rodada e reveza</span>}
               </span>
               <button className="underline" onClick={() => editar(i, (x) => (x.montada ? { ...x, url: montarUrlsBusca(x.montada, x.regras)[0], montada: null } : { ...x, montada: filtrosVazios() }))}>
                 {m ? 'Prefiro colar o endereço da OLX' : 'Voltar a montar pelos campos'}
@@ -1008,7 +1163,6 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
 }
 
 function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c: Config) => Config) => void; salvarAgora: (c: Config) => void }) {
-  const exemplo = { titulo: 'Toyota Hilux CD SRX 4X4 2024', cidade: 'Joinville', preco: 275900 };
   const r = cfg.ritmo;
   const setR = (p: Partial<Config['ritmo']>) => mexer((c) => ({ ...c, ritmo: { ...c.ritmo, ...p } }));
 
@@ -1035,11 +1189,7 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
           Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. Mensagem curta e sem link responde
           mais e chama menos atenção.
         </p>
-        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
-        <div className="rounded-md bg-muted/40 p-3 text-sm">
-          <div className="mb-1 text-xs text-muted-foreground">Prévia, com um anúncio de exemplo (as palavras entre colchetes mudam a cada envio)</div>
-          {cfg.mensagensPadrao.filter((t) => t.trim()).slice(0, 3).map((m, i) => <p key={i} className="mb-1">“{renderizar(m, exemplo)}”</p>)}
-        </div>
+        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={EXEMPLO.carros} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">

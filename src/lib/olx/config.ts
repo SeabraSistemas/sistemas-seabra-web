@@ -1,5 +1,5 @@
-import { CATEGORIAS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
-import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
+import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -58,14 +58,22 @@ function filtros(v: unknown): FiltrosBusca | null {
   // Documento antigo tinha `uf` (um estado só). Município escolhido puxa o estado dele para a busca.
   const brutas = Array.isArray(o.ufs) ? o.ufs : o.uf != null ? [o.uf] : [];
   const ufs = [...new Set([...brutas.map(ufValida), ...municipios.map((m) => m.uf)].filter((u): u is string => u != null))];
-  const marca = categoria === 'carros' ? slugValido(o.marca) : null;
+  // Documento antigo tinha `marca` e `modelo` (um de cada); hoje são listas. Modelo só vale com a marca dele marcada.
+  const marcasBrutas = Array.isArray(o.marcas) ? o.marcas : o.marca != null ? [o.marca] : [];
+  const marcas = categoria === 'carros' ? [...new Set(marcasBrutas.map(slugValido).filter((m): m is string => m != null))].slice(0, MAX_MARCAS) : [];
+  const modelosBrutos = Array.isArray(o.modelos) ? o.modelos.map(obj) : o.marca != null && o.modelo != null ? [{ marca: o.marca, modelo: o.modelo }] : [];
+  const modelos = modelosBrutos
+    .map((m) => ({ marca: slugValido(m.marca), modelo: slugValido(m.modelo) }))
+    .filter((m): m is ModeloCarro => m.marca != null && m.modelo != null && marcas.includes(m.marca))
+    .filter((m, i, a) => a.findIndex((x) => x.marca === m.marca && x.modelo === m.modelo) === i)
+    .slice(0, MAX_MODELOS);
   return {
     categoria,
     ufs,
     municipios,
     termo: (typeof o.termo === 'string' ? o.termo : '').trim().slice(0, 80),
-    marca,
-    modelo: marca ? slugValido(o.modelo) : null,
+    marcas,
+    modelos,
     negocio: o.negocio === 'aluguel' ? 'aluguel' : 'venda',
     tipoImovel: o.tipoImovel === 'casas' ? 'casas' : o.tipoImovel === 'todos' ? 'todos' : 'apartamentos',
   };

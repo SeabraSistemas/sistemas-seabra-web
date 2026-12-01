@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aplicarRegras } from '@/lib/olx/filtro';
-import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca, rotuloLugar, slugLugar } from '@/lib/olx/busca-url';
+import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca, nomeAutomatico, rotuloEndereco, rotuloLugar, slugLugar } from '@/lib/olx/busca-url';
 import { versaoMenor } from '@/lib/olx/extensao';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
@@ -501,11 +501,11 @@ test('produto qualquer: busca em todas as categorias e card de "vara de pesca" (
 test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios e imóveis (conferidos na OLX em 30/11/2026)', () => {
   const r = { ...REGRAS_VAZIAS, anoMin: 2018, anoMax: 2022, kmMax: 100000, apenasParticular: true };
   // carros: marca e modelo no caminho; ano (rs/re) e km (me) como a própria OLX escreve
-  assert.deepEqual(montarUrlsBusca({ ...filtrosVazios(), marca: 'toyota', modelo: 'hilux', ufs: ['sc', 'pr'] }, r), [
+  assert.deepEqual(montarUrlsBusca({ ...filtrosVazios(), marcas: ['toyota'], modelos: [{ marca: 'toyota', modelo: 'hilux' }], ufs: ['sc', 'pr'] }, r), [
     'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/toyota/hilux/estado-sc?rs=2018&re=2022&me=100000&f=p&sf=1',
     'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/toyota/hilux/estado-pr?rs=2018&re=2022&me=100000&f=p&sf=1',
   ]);
-  assert.equal(montarUrlBusca({ ...filtrosVazios(), marca: '../evil', modelo: 'hilux' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios?sf=1', 'marca torta não entra no caminho (e o modelo cai junto)');
+  assert.equal(montarUrlBusca({ ...filtrosVazios(), marcas: ['../evil'], modelos: [{ marca: '../evil', modelo: 'hilux' }] }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios?sf=1', 'marca torta não entra no caminho (e o modelo cai junto)');
   // imóveis: venda/aluguel e tipo no caminho; ano e km não se aplicam
   assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), negocio: 'aluguel', tipoImovel: 'casas', ufs: ['sc'] }, { ...r, precoMin: 1500, precoMax: 3000 }), 'https://www.olx.com.br/imoveis/aluguel/casas/estado-sc?ps=1500&pe=3000&f=p&sf=1');
   assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), tipoImovel: 'todos', ufs: ['sc'] }, REGRAS_VAZIAS), 'https://www.olx.com.br/imoveis/venda/estado-sc?sf=1');
@@ -523,7 +523,7 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   assert.deepEqual(imovel.regras.cidades, ['Joinville', 'Curitiba']);
   assert.deepEqual([imovel.regras.anoMin, imovel.regras.kmMax], [null, null]);
   assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc/joinville?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr/curitiba?sf=1']);
-  assert.equal(moto.montada?.marca, null);
+  assert.deepEqual([moto.montada?.marcas, moto.montada?.modelos], [[], []]);
 
   // tarefa: página 1 de cada lugar antes da página 2
   const cfg = { ...configPadrao(), buscas: [{ ...imovel, maxPaginas: 2 }] };
@@ -539,6 +539,50 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   // ano/km que o card não mostra não derrubam o anúncio: a OLX já filtrou no endereço
   assert.equal(aplicarRegras(anuncio({ ano: null, km: null }), { ...REGRAS_VAZIAS, anoMin: 2018, kmMax: 100000 }, AGORA).ok, true);
   assert.match(aplicarRegras(anuncio({ ano: 2015 }), { ...REGRAS_VAZIAS, anoMin: 2018 }, AGORA).motivo!, /ano abaixo/);
+});
+
+test('várias marcas e modelos: um endereço por modelo (ou marca inteira) e por lugar; documento antigo vira lista', () => {
+  const base = 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/';
+  const f = {
+    ...filtrosVazios(),
+    marcas: ['toyota', 'honda'],
+    modelos: [{ marca: 'toyota', modelo: 'hilux' }, { marca: 'toyota', modelo: 'corolla' }],
+    ufs: ['pr', 'sc'],
+    municipios: [{ uf: 'sc', nome: 'Joinville' }],
+  };
+  const urls = montarUrlsBusca(f, REGRAS_VAZIAS);
+  assert.deepEqual(urls.map((u) => u.replace(base, '').replace('?sf=1', '')), [
+    'toyota/hilux/estado-pr',
+    'toyota/hilux/estado-sc/joinville',
+    'toyota/corolla/estado-pr',
+    'toyota/corolla/estado-sc/joinville',
+    'honda/estado-pr',
+    'honda/estado-sc/joinville',
+  ]);
+  // o link "Ver na OLX" diz o carro e o lugar quando há mais de um carro
+  assert.deepEqual(urls.slice(0, 2).map((u) => rotuloEndereco(u, f)), ['Hilux · PR', 'Hilux · Joinville (SC)']);
+  assert.equal(rotuloEndereco(urls[4], f), 'Honda · PR');
+  assert.equal(rotuloEndereco(montarUrlsBusca({ ...f, marcas: ['toyota'], modelos: [] }, REGRAS_VAZIAS)[1], { ...f, marcas: ['toyota'], modelos: [] }), 'Joinville (SC)', 'um carro só: só o lugar');
+  assert.match(descreverBusca(f, REGRAS_VAZIAS), /^Toyota Hilux, Toyota Corolla, Honda · Joinville, PR/);
+
+  // documento antigo (marca e modelo, um de cada) continua valendo; modelo de marca não marcada sai
+  const c = normalizarConfig({
+    buscas: [
+      { montada: { categoria: 'carros', marca: 'toyota', modelo: 'hilux', ufs: ['sc'] } },
+      { montada: { categoria: 'carros', marcas: ['ford', '../x'], modelos: [{ marca: 'ford', modelo: 'ranger' }, { marca: 'fiat', modelo: 'toro' }, { marca: 'ford', modelo: 'ranger' }] } },
+    ],
+  });
+  assert.deepEqual([c.buscas[0].montada?.marcas, c.buscas[0].montada?.modelos], [['toyota'], [{ marca: 'toyota', modelo: 'hilux' }]]);
+  assert.deepEqual(c.buscas[0].urls, [`${base}toyota/hilux/estado-sc?sf=1`]);
+  assert.deepEqual([c.buscas[1].montada?.marcas, c.buscas[1].montada?.modelos], [['ford'], [{ marca: 'ford', modelo: 'ranger' }]]);
+});
+
+test('nome automático da busca: o que e onde, curto', () => {
+  assert.equal(nomeAutomatico(filtrosVazios()), 'Carros · Brasil');
+  assert.equal(nomeAutomatico({ ...filtrosVazios(), marcas: ['toyota'], modelos: [{ marca: 'toyota', modelo: 'hilux' }], ufs: ['sc'], municipios: [{ uf: 'sc', nome: 'Joinville' }] }), 'Hilux · Joinville');
+  assert.equal(nomeAutomatico({ ...filtrosVazios(), marcas: ['toyota', 'honda', 'ford'], ufs: ['sc', 'pr', 'rs'] }), 'Toyota, Honda +1 · SC, PR +1');
+  assert.equal(nomeAutomatico({ ...filtrosVazios('imoveis'), negocio: 'aluguel', tipoImovel: 'casas', ufs: ['sc'] }), 'Casas para alugar · SC');
+  assert.equal(nomeAutomatico({ ...filtrosVazios('todas'), termo: 'vara de pesca', ufs: ['sc'] }), 'Vara de pesca · SC');
 });
 
 test('município direto na OLX: caminho próprio, estado inteiro junto e rodízio (conferido na OLX em 30/11/2026)', () => {
