@@ -1,3 +1,4 @@
+import { MAX_PAGINAS_RODADA, porRodada } from '@/lib/olx/busca-url';
 import { emMonitoramento } from '@/lib/olx/funil';
 import { escolherTemplate, renderizar } from '@/lib/olx/mensagem';
 import { foraDoExpediente, podeEnviar } from '@/lib/olx/ritmo';
@@ -14,7 +15,6 @@ export type Tarefa =
   | { tipo: 'monitorar'; alvos: { leadId: string; titulo: string; mensagem: string | null; chatUrl: string }[] };
 
 const MIN = 60_000;
-const MAX_PAGINAS_RODADA = 12;
 
 function paginaN(url: string, n: number): string {
   if (n === 1) return url;
@@ -70,10 +70,15 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
     .sort((a, b) => a.ultima - b.ultima);
   if (vencidas.length > 0) {
     const { b } = vencidas[0];
-    // Um endereço por estado: lê a página 1 de todos, depois a 2 de todos… e para em 12 páginas por rodada.
+    // Um endereço por lugar (município ou estado). Cabem 12 páginas por rodada: com mais lugares do que isso,
+    // cada rodada pega a vez seguinte deles (giroBusca), e assim todos são lidos. Dentro da rodada, a página 1
+    // de todos vem antes da 2 — as mais recentes primeiro.
     const bases = b.urls?.length ? b.urls : [b.url];
+    const cabem = porRodada(b.maxPaginas);
+    const giro = estado.giroBusca?.[b.id] ?? 0;
+    const vez = bases.length <= cabem ? bases : Array.from({ length: cabem }, (_, k) => bases[(giro * cabem + k) % bases.length]);
     const urls: string[] = [];
-    for (let p = 1; p <= b.maxPaginas; p++) for (const base of bases) urls.push(paginaN(base, p));
+    for (let p = 1; p <= b.maxPaginas; p++) for (const base of vez) urls.push(paginaN(base, p));
     return { tipo: 'buscar', buscaId: b.id, nome: b.nome, urls: urls.slice(0, MAX_PAGINAS_RODADA) };
   }
 

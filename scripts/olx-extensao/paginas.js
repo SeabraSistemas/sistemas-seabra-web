@@ -37,8 +37,12 @@ async function olxLerBusca() {
   if (bloqueado) return { bloqueado };
   const deslogado = [...(document.querySelector('header') || document.body).querySelectorAll('a,button')].some((e) => /^entrar$/i.test((e.textContent || '').trim()));
   for (let i = 0; i < 4 && !window.__olxCancelado; i++) { window.scrollBy(0, 700 + Math.random() * 400); await dorme(700 + Math.random() * 900); }
-  const cards = [...document.querySelectorAll('a[data-testid="adcard-link"]')].map((a) => ({ url: a.href, texto: (a.closest('section') || a.parentElement.parentElement || a).innerText }));
-  return { cards, deslogado };
+  // Com pouco anúncio no lugar, a OLX completa a página com outras cidades depois do título "Expandimos a
+  // região da sua busca" (visto em 30/11/2026). Só vale o que vem antes dele.
+  const marca = [...document.querySelectorAll('h2, h3')].find((e) => /^Expandimos a regi[aã]o/i.test((e.textContent || '').trim()));
+  const antes = (a) => !marca || Boolean(marca.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_PRECEDING);
+  const cards = [...document.querySelectorAll('a[data-testid="adcard-link"]')].filter(antes).map((a) => ({ url: a.href, texto: (a.closest('section') || a.parentElement.parentElement || a).innerText }));
+  return { cards, deslogado, expandiu: Boolean(marca) };
 }
 
 /** Página do anúncio: é de loja? foi removido? */

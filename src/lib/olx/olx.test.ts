@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aplicarRegras } from '@/lib/olx/filtro';
-import { descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca } from '@/lib/olx/busca-url';
+import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca, rotuloLugar, slugLugar } from '@/lib/olx/busca-url';
 import { versaoMenor } from '@/lib/olx/extensao';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
@@ -510,7 +510,7 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), negocio: 'aluguel', tipoImovel: 'casas', ufs: ['sc'] }, { ...r, precoMin: 1500, precoMax: 3000 }), 'https://www.olx.com.br/imoveis/aluguel/casas/estado-sc?ps=1500&pe=3000&f=p&sf=1');
   assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), tipoImovel: 'todos', ufs: ['sc'] }, REGRAS_VAZIAS), 'https://www.olx.com.br/imoveis/venda/estado-sc?sf=1');
 
-  // normalização: município puxa o estado e vira o filtro de cidade; imóvel perde ano/km; marca só em carro
+  // normalização: município puxa o estado e tem endereço próprio; imóvel perde ano/km; marca só em carro
   const c = normalizarConfig({
     buscas: [
       { montada: { categoria: 'imoveis', negocio: 'venda', tipoImovel: 'apartamentos', ufs: [], municipios: [{ uf: 'SC', nome: 'Joinville' }, { uf: 'sc', nome: 'Joinville' }, { uf: 'pr', nome: 'Curitiba' }] }, regras: { anoMin: 2010, kmMax: 5 } },
@@ -522,17 +522,14 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   assert.deepEqual(imovel.montada?.municipios, [{ uf: 'sc', nome: 'Joinville' }, { uf: 'pr', nome: 'Curitiba' }], 'repetido sai');
   assert.deepEqual(imovel.regras.cidades, ['Joinville', 'Curitiba']);
   assert.deepEqual([imovel.regras.anoMin, imovel.regras.kmMax], [null, null]);
-  assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr?sf=1']);
+  assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc/joinville?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr/curitiba?sf=1']);
   assert.equal(moto.montada?.marca, null);
 
-  // tarefa: página 1 de cada estado antes da página 2, no máximo 12 por rodada
+  // tarefa: página 1 de cada lugar antes da página 2
   const cfg = { ...configPadrao(), buscas: [{ ...imovel, maxPaginas: 2 }] };
   const t = proximaTarefa(cfg, [], estadoRoboVazio(), AGORA);
   assert.equal(t.tipo, 'buscar');
-  if (t.tipo === 'buscar') assert.deepEqual(t.urls.map((x) => x.replace('https://www.olx.com.br/imoveis/venda/apartamentos/', '')), ['estado-sc?sf=1', 'estado-pr?sf=1', 'estado-sc?sf=1&o=2', 'estado-pr?sf=1&o=2']);
-  const muitos = normalizarConfig({ buscas: [{ montada: { categoria: 'carros', ufs: ['sc', 'pr', 'rs', 'sp', 'rj', 'mg', 'go'] }, maxPaginas: 5 }] });
-  const t2 = proximaTarefa({ ...configPadrao(), buscas: muitos.buscas }, [], estadoRoboVazio(), AGORA);
-  assert.equal(t2.tipo === 'buscar' && t2.urls.length, 12);
+  if (t.tipo === 'buscar') assert.deepEqual(t.urls.map((x) => x.replace('https://www.olx.com.br/imoveis/venda/apartamentos/', '')), ['estado-sc/joinville?sf=1', 'estado-pr/curitiba?sf=1', 'estado-sc/joinville?sf=1&o=2', 'estado-pr/curitiba?sf=1&o=2']);
 
   // card de imóvel: área, IPTU, condomínio e "direto com o proprietário" não viram cidade
   const ap = parseCard('https://sc.olx.com.br/x/apartamento-1500000001', 'Apartamento 3 Quartos com 1 Suíte - Jardim Atlântico\n109m²\n3\n3\n2\nR$ 1.490.000\nIPTU R$ 20\nCondomínio R$ 850\n\nFlorianópolis, Jardim Atlântico\n\nHoje, 20:40\n\nChat\nSlide 1\nAdicionar aos favoritos', AGORA);
@@ -542,4 +539,98 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   // ano/km que o card não mostra não derrubam o anúncio: a OLX já filtrou no endereço
   assert.equal(aplicarRegras(anuncio({ ano: null, km: null }), { ...REGRAS_VAZIAS, anoMin: 2018, kmMax: 100000 }, AGORA).ok, true);
   assert.match(aplicarRegras(anuncio({ ano: 2015 }), { ...REGRAS_VAZIAS, anoMin: 2018 }, AGORA).motivo!, /ano abaixo/);
+});
+
+test('município direto na OLX: caminho próprio, estado inteiro junto e rodízio (conferido na OLX em 30/11/2026)', () => {
+  // o caminho é o nome do IBGE sem acento, com hífen ("Herval d'Oeste" → herval-d-oeste, visto no autocompletar da OLX)
+  assert.equal(slugLugar("Herval d'Oeste"), 'herval-d-oeste');
+  assert.equal(slugLugar('Balneário Camboriú'), 'balneario-camboriu');
+  assert.equal(slugLugar("Olhos-d'Água"), 'olhos-d-agua');
+  assert.equal(caminhoMunicipio({ uf: 'sc', nome: 'Joinville' }), 'estado-sc/joinville');
+  assert.equal(caminhoMunicipio({ uf: 'xx', nome: 'Joinville' }), null);
+
+  // SC só em dois municípios, PR inteiro: um endereço por lugar, e o filtro de cidade sai (recusaria o PR)
+  const c = normalizarConfig({ buscas: [{ montada: { categoria: 'carros', marca: 'toyota', ufs: ['pr'], municipios: [{ uf: 'sc', nome: 'Joinville' }, { uf: 'sc', nome: 'Balneário Camboriú' }] } }] });
+  const [b] = c.buscas;
+  assert.deepEqual(b.urls.map((u) => u.replace('https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/toyota/', '')), ['estado-pr?sf=1', 'estado-sc/joinville?sf=1', 'estado-sc/balneario-camboriu?sf=1']);
+  assert.deepEqual(b.regras.cidades, []);
+  assert.match(descreverBusca(b.montada!, b.regras), /Joinville, Balneário Camboriú, PR/);
+  assert.deepEqual(b.urls.map((u) => rotuloLugar(u, b.montada)), ['PR', 'Joinville (SC)', 'Balneário Camboriú (SC)']);
+
+  // só municípios: o filtro de cidade fica de reserva; sobra do modo "colar endereço" não vale na busca montada
+  const so = normalizarConfig({ buscas: [{ montada: { categoria: 'imoveis', municipios: [{ uf: 'sc', nome: "Herval d'Oeste" }] }, regras: { cidades: ['Lages'] } }, { montada: { categoria: 'imoveis', ufs: ['sc'] }, regras: { cidades: ['Lages'] } }] });
+  assert.deepEqual(so.buscas[0].regras.cidades, ["Herval d'Oeste"]);
+  assert.deepEqual(so.buscas[1].regras.cidades, []);
+  // o card escreve a cidade do jeito da OLX: pontuação e caixa não importam
+  assert.equal(aplicarRegras(anuncio({ cidade: "Herval D'Oeste, Centro" }), so.buscas[0].regras, AGORA).ok, true);
+
+  // muitos lugares: 12 páginas por rodada, e cada rodada pega a vez seguinte até passar por todos
+  const muitos = normalizarConfig({ buscas: [{ montada: { categoria: 'carros', ufs: ['sc', 'pr', 'rs', 'sp', 'rj', 'mg', 'go'] }, maxPaginas: 5 }] });
+  const vistos = new Set<string>();
+  for (let giro = 0; giro < 4; giro++) {
+    const t = proximaTarefa({ ...configPadrao(), buscas: muitos.buscas }, [], { ...estadoRoboVazio(), giroBusca: { [muitos.buscas[0].id]: giro } }, AGORA);
+    assert.equal(t.tipo, 'buscar');
+    if (t.tipo !== 'buscar') continue;
+    assert.equal(t.urls.length, 10, 'dois estados de 5 páginas');
+    assert.ok(t.urls.slice(0, 2).every((u) => !u.includes('o=')), 'a página 1 de cada lugar vem primeiro');
+    for (const u of t.urls) vistos.add(u.match(/estado-([a-z]{2})/)![1]);
+  }
+  assert.equal(vistos.size, 7, 'em 4 rodadas todos os estados foram lidos');
+});
+
+test('página de município: card de outra cidade (região expandida pela OLX) nem entra; rodízio conta rodadas, não páginas', async () => {
+  const a = await import('@/lib/olx/armazem');
+  const ap = await import('@/lib/olx/aplicar');
+  a.usarRepo(new RepoMemoria());
+  const C = 'c_lugar';
+  const cfg = normalizarConfig({ modoSimulado: false, buscas: [{ id: 'b1', montada: { categoria: 'imoveis', negocio: 'aluguel', tipoImovel: 'casas', municipios: [{ uf: 'sc', nome: 'Balneário Camboriú' }, { uf: 'sc', nome: 'Florianópolis' }] } }] });
+  await a.gravarConfig(C, cfg);
+  const [bc, fln] = cfg.buscas[0].urls;
+  assert.match(bc, /estado-sc\/balneario-camboriu/);
+  const card = (id: string, cidade: string) => ({ url: `https://sc.olx.com.br/a/casa-${id}`, texto: `Casa ${id}\nR$ 3.000\n\n${cidade}\n\nHoje, 10:00` });
+
+  // na página de Balneário Camboriú, a casa de Florianópolis que a OLX pôs para completar fica de fora...
+  const r1 = await ap.aplicarBusca(C, 'b1', [card('2000001', 'Balneário Camboriú, Centro'), card('2000002', 'Florianópolis, Centro')], AGORA, bc);
+  assert.deepEqual(r1, { novos: 1, aFila: 1 });
+  // ...e entra quando aparece na página do lugar dela
+  const r2 = await ap.aplicarBusca(C, 'b1', [card('2000002', 'Florianópolis, Centro')], AGORA + 20_000, fln);
+  assert.deepEqual(r2, { novos: 1, aFila: 1 });
+  // extensão antiga (sem o endereço): vale o filtro de cidades da busca inteira
+  const r3 = await ap.aplicarBusca(C, 'b1', [card('2000003', 'Itajaí, Centro')], AGORA + 40_000);
+  assert.deepEqual(r3, { novos: 1, aFila: 0 });
+
+  // as três páginas vieram a segundos uma da outra: uma rodada só
+  assert.equal((await a.lerEstadoRobo(C)).giroBusca.b1, 1);
+  await ap.aplicarBusca(C, 'b1', [], AGORA + 3_600_000, bc);
+  assert.equal((await a.lerEstadoRobo(C)).giroBusca.b1, 2, 'uma hora depois é outra rodada');
+  a.usarRepo(null);
+
+  // "todas as categorias": sem categoria a OLX não aceita o município no caminho; busca o estado e confere a cidade
+  const todas = normalizarConfig({ buscas: [{ montada: { categoria: 'todas', termo: 'vara de pesca', municipios: [{ uf: 'sc', nome: 'Joinville' }] } }] }).buscas[0];
+  assert.deepEqual(todas.urls, ['https://www.olx.com.br/estado-sc?q=vara+de+pesca&sf=1']);
+  assert.deepEqual(cidadesDaPagina(todas.montada, todas.urls[0]), ['Joinville', 'joinville']);
+  assert.equal(rotuloLugar(todas.urls[0], todas.montada), 'Joinville (SC)');
+  // estado inteiro e endereço que não é de estado: qualquer cidade
+  assert.equal(cidadesDaPagina({ municipios: [{ uf: 'sc', nome: 'Joinville' }] }, 'https://www.olx.com.br/imoveis/venda/estado-pr?sf=1'), null);
+  assert.equal(cidadesDaPagina({ municipios: [{ uf: 'sc', nome: 'Joinville' }] }, 'https://www.olx.com.br/brasil?q=x'), null);
+});
+
+test('municípios: todo nome do IBGE vira um caminho válido na OLX, e as exceções existem na lista', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lista = JSON.parse(readFileSync('public/olx/municipios.json', 'utf8')) as Record<string, string[]>;
+  const todos = Object.entries(lista).flatMap(([uf, nomes]) => nomes.map((nome) => ({ uf, nome })));
+  assert.ok(todos.length > 5500);
+  const sem = todos.filter((m) => caminhoMunicipio(m) == null).map((m) => `${m.uf}|${m.nome}`);
+  assert.deepEqual(sem.sort(), ['ma|Ribeirãozinho do Maranhão', 'mt|Boa Esperança do Norte'], 'só os que a OLX não tem');
+  const caminhos = todos.map(caminhoMunicipio).filter((c): c is string => c != null);
+  assert.ok(caminhos.every((c) => /^estado-[a-z]{2}\/[a-z0-9-]+$/.test(c)));
+  assert.equal(new Set(caminhos).size, caminhos.length, 'dois municípios nunca dão o mesmo endereço');
+  // exceções conferidas na OLX pelo código do IBGE (a chave tem de bater com o nome da lista, senão a exceção não vale)
+  assert.equal(caminhoMunicipio({ uf: 'rn', nome: 'Campo Grande' }), 'estado-rn/augusto-severo');
+  assert.equal(caminhoMunicipio({ uf: 'to', nome: 'Tabocão' }), 'estado-to/fortaleza-do-tabocao');
+  for (const k of ['ba|Muquém do São Francisco', 'ba|Santa Terezinha', 'mg|Barão do Monte Alto', 'mg|Dona Euzébia', 'mg|São Tomé das Letras', 'mt|Santo Antônio de Leverger', 'rn|Arez', 'rn|Assú', 'rn|Campo Grande', 'rr|São Luiz do Anauá', 'se|Amparo do São Francisco', 'se|Graccho Cardoso', 'to|Tabocão']) {
+    const [uf, nome] = k.split('|');
+    assert.ok(lista[uf].includes(nome), `${k} está na lista do IBGE`);
+    assert.notEqual(caminhoMunicipio({ uf, nome }), `estado-${uf}/${slugLugar(nome)}`, `${k} foge da regra`);
+  }
 });

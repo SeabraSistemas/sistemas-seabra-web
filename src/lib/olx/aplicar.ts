@@ -1,5 +1,6 @@
 import { atualizarEstado, atualizarLeads, lerConfig } from '@/lib/olx/armazem';
-import { aplicarRegras } from '@/lib/olx/filtro';
+import { cidadesDaPagina } from '@/lib/olx/busca-url';
+import { aplicarRegras, cidadeConfere } from '@/lib/olx/filtro';
 import { expirarSemResposta } from '@/lib/olx/funil';
 import { parseCard } from '@/lib/olx/leitura';
 import { detectarResposta } from '@/lib/olx/resposta';
@@ -13,12 +14,21 @@ export async function registrarPresenca(clienteId: string, versao: string | null
   await atualizarEstado(clienteId, (e) => ({ ...e, extensaoVistaEm: agora, extensaoVersao: versao ?? e.extensaoVersao }));
 }
 
-/** Cards lidos de uma página de busca → leads novos (fila ou ignorado). */
-export async function aplicarBusca(clienteId: string, buscaId: string, cards: { url: string; texto: string }[], agora = Date.now()) {
+/** Intervalo entre duas páginas da mesma busca acima do qual começou outra rodada (as páginas vêm a segundos). */
+const NOVA_RODADA_MS = 5 * 60_000;
+
+/**
+ * Cards lidos de UMA página de busca → leads novos (fila ou ignorado). `pagina` é o endereço lido (extensão
+ * 0.2.2+): com ele, card de outra cidade que a OLX pôs para completar a página nem entra — fica livre para
+ * entrar pela página do lugar dele. Sem ele (extensão antiga), vale o filtro de cidades da busca inteira.
+ */
+export async function aplicarBusca(clienteId: string, buscaId: string, cards: { url: string; texto: string }[], agora = Date.now(), pagina: string | null = null) {
   const cfg = await lerConfig(clienteId);
   const busca = cfg.buscas.find((b) => b.id === buscaId);
   if (!busca) return { novos: 0, aFila: 0 };
   const anuncios = cards.slice(0, 200).map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
+  const doLugar = cidadesDaPagina(busca.montada, pagina);
+  const regras = doLugar ? { ...busca.regras, cidades: [] } : busca.regras;
   const r = await atualizarLeads(
     clienteId,
     (leads) => {
@@ -27,8 +37,9 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
       let aFila = 0;
       for (const a of anuncios) {
         if (ids.has(a.id)) continue;
+        if (doLugar && !cidadeConfere(a.cidade, doLugar)) continue;
         ids.add(a.id);
-        const v = aplicarRegras(a, busca.regras, agora);
+        const v = aplicarRegras(a, regras, agora);
         if (v.ok) aFila++;
         extra.push({ id: a.id, url: a.url, titulo: a.titulo, preco: a.preco, cidade: a.cidade, buscaId, status: v.ok ? 'fila' : 'ignorado', motivo: v.motivo, encontradoEm: agora, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
       }
@@ -36,7 +47,16 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
     },
     agora,
   );
-  await atualizarEstado(clienteId, (e) => ({ ...e, ultimaBuscaEm: { ...e.ultimaBuscaEm, [buscaId]: agora }, ultimaExecucao: agora, ultimaAcao: 'buscar', extensaoVistaEm: agora, ultimoErro: null }));
+  await atualizarEstado(clienteId, (e) => ({
+    ...e,
+    ultimaBuscaEm: { ...e.ultimaBuscaEm, [buscaId]: agora },
+    // conta rodadas, não páginas: o rodízio de lugares (tarefa.ts) anda uma vez por rodada
+    giroBusca: { ...e.giroBusca, [buscaId]: (e.giroBusca?.[buscaId] ?? 0) + (agora - (e.ultimaBuscaEm[buscaId] ?? 0) > NOVA_RODADA_MS ? 1 : 0) },
+    ultimaExecucao: agora,
+    ultimaAcao: 'buscar',
+    extensaoVistaEm: agora,
+    ultimoErro: null,
+  }));
   return r;
 }
 

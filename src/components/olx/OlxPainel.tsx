@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowLeft, Bell, Check, Circle, CircleCheck, Download, E
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { CATEGORIAS, descreverBusca, filtrosVazios, montarUrlsBusca, NEGOCIOS, TIPOS_IMOVEL, UFS } from '@/lib/olx/busca-url';
+import { CATEGORIAS, descreverBusca, filtrosVazios, montarUrlsBusca, NEGOCIOS, porRodada, rotuloLugar, TIPOS_IMOVEL, UFS } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
 import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -500,7 +500,7 @@ function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
           </button>
         ))}
       </div>
-      <Rotulo texto="Municípios (opcional)" dica={m.municipios.length === 0 ? 'Sem município, vale o estado inteiro. Escreva o nome e escolha na lista; dá para pôr vários.' : 'Só entram anúncios destes municípios.'}>
+      <Rotulo texto="Municípios (opcional)" dica={m.municipios.length === 0 ? 'Sem município, vale o estado inteiro. Escreva o nome e escolha na lista; dá para pôr vários.' : 'O robô busca direto em cada município na OLX. Estado marcado sem município vai inteiro.'}>
         <input
           className={campo}
           list={idLista}
@@ -681,18 +681,21 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
             <div className="flex flex-wrap gap-5 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.apenasParticular} onChange={(e) => regra(i, { apenasParticular: e.target.checked })} /> Só vendedor particular</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.ignorarPatrocinados} onChange={(e) => regra(i, { ignorarPatrocinados: e.target.checked })} /> Ignorar patrocinados</label>
-              <label className="flex items-center gap-2">Páginas por estado em cada rodada <input type="number" min={1} max={5} className="h-8 w-16 rounded-md border border-border bg-background px-2" value={b.maxPaginas} onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Number(e.target.value) || 1 }))} /></label>
+              <label className="flex items-center gap-2">Páginas por lugar em cada rodada <input type="number" min={1} max={5} className="h-8 w-16 rounded-md border border-border bg-background px-2" value={b.maxPaginas} onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Number(e.target.value) || 1 }))} /></label>
             </div>
             <Rotulo texto="Mensagem só desta busca (uma por linha; vazio usa a padrão)">
               <textarea className={area} rows={2} value={b.mensagens.join('\n')} onChange={(e) => editar(i, (x) => ({ ...x, mensagens: e.target.value.split('\n') }))} onBlur={() => editar(i, (x) => ({ ...x, mensagens: linhas(x.mensagens.join('\n')) }))} />
             </Rotulo>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="flex flex-wrap gap-3">
-                {urls.slice(0, 6).map((u, k) => (
+                {urls.length > 1 && <span>Ver na OLX:</span>}
+                {urls.slice(0, 10).map((u) => (
                   <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
-                    {urls.length === 1 ? 'Ver esta busca na OLX' : `Ver na OLX: ${(u.match(/estado-([a-z]{2})/)?.[1] ?? `#${k + 1}`).toUpperCase()}`} <ExternalLink className="size-3" />
+                    {urls.length === 1 ? 'Ver esta busca na OLX' : rotuloLugar(u, m)} <ExternalLink className="size-3" />
                   </a>
                 ))}
+                {urls.length > 10 && <span>e mais {urls.length - 10}</span>}
+                {urls.length > porRodada(b.maxPaginas) && <span>· {urls.length} lugares: o robô lê {porRodada(b.maxPaginas)} por rodada e reveza</span>}
               </span>
               <button className="underline" onClick={() => editar(i, (x) => (x.montada ? { ...x, url: montarUrlsBusca(x.montada, x.regras)[0], montada: null } : { ...x, montada: filtrosVazios() }))}>
                 {m ? 'Prefiro colar o endereço da OLX' : 'Voltar a montar pelos campos'}

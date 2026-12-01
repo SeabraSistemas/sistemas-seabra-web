@@ -6,7 +6,7 @@ dia e por hora, intervalo sorteado):
 
 | Tarefa | O que a extensão faz |
 |---|---|
-| buscar | abre a busca numa janela própria (aberta sem tomar o foco), desce a página devagar e devolve o texto dos cards; o site filtra e monta a fila |
+| buscar | abre a busca numa janela própria (aberta sem tomar o foco), desce a página devagar e devolve o texto dos cards; o site filtra e monta a fila. Para no título "Expandimos a região da sua busca" (dali em diante a OLX completa com outras cidades) e pula as próximas páginas daquele lugar |
 | enviar | abre `chat.olx.com.br/?list-id=<anúncio>`, digita a mensagem tecla a tecla e aperta enviar (no **ensaio**, só digita e destaca o botão) |
 | monitorar | abre o chat de cada anúncio enviado e devolve o texto; o site reconhece a resposta e a extensão avisa o cliente |
 

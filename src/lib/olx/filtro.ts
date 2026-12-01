@@ -1,6 +1,16 @@
 import type { Anuncio, Regras } from '@/lib/olx/tipos';
 
 const sem = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const chaveCidade = (s: string) => sem(s).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * "Florianópolis, Ingleses" é de Florianópolis? Compara só a cidade, sem acento, sem caixa e sem pontuação
+ * ("Herval D'Oeste" = "Herval d'Oeste" = "herval-d-oeste", o slug da OLX).
+ */
+export function cidadeConfere(cidadeDoCard: string, aceitas: string[]): boolean {
+  const cidade = chaveCidade(cidadeDoCard.split(',')[0] ?? '');
+  return aceitas.some((c) => chaveCidade(c) === cidade);
+}
 
 export interface Veredito {
   ok: boolean;
@@ -33,11 +43,7 @@ export function aplicarRegras(a: Anuncio, r: Regras, agora: number): Veredito {
   for (const p of r.palavrasProibidas) {
     if (p.trim() && titulo.includes(sem(p.trim()))) return no(`tem "${p.trim()}" no título`);
   }
-  if (r.cidades.length > 0) {
-    // "Florianópolis, Ingleses" → "florianopolis": compara só a cidade, sem acento e sem caixa.
-    const cidade = sem(a.cidade.split(',')[0] ?? '').trim();
-    if (!r.cidades.some((c) => sem(c).trim() === cidade)) return no(`fora das cidades escolhidas (${a.cidade.split(',')[0] || 'sem cidade'})`);
-  }
+  if (r.cidades.length > 0 && !cidadeConfere(a.cidade, r.cidades)) return no(`fora das cidades escolhidas (${a.cidade.split(',')[0] || 'sem cidade'})`);
   if (r.idadeMaxDias != null) {
     if (a.publicadoEm == null) return no('data de publicação não lida');
     if (agora - a.publicadoEm > r.idadeMaxDias * 86_400_000) return no(`publicado há mais de ${r.idadeMaxDias} dias`);

@@ -53,12 +53,9 @@ export interface Municipio {
 /** Busca montada pelos campos do painel; os endereços da OLX saem daqui (ver busca-url.ts). */
 export interface FiltrosBusca {
   categoria: CategoriaOlx;
-  /** Estados (siglas minúsculas). Vazio = o Brasil inteiro. Um endereço da OLX por estado. */
+  /** Estados (siglas minúsculas). Vazio = o Brasil inteiro. Estado sem município escolhido vai inteiro. */
   ufs: string[];
-  /**
-   * Municípios escolhidos. A OLX só aceita município com região e sub-região no caminho, então o
-   * estado vai no endereço e o município é conferido por nós na cidade de cada card. Vazio = o estado inteiro.
-   */
+  /** Municípios escolhidos: cada um tem o seu endereço na OLX ("/estado-sc/joinville"). */
   municipios: Municipio[];
   /** O que se digitaria na caixa de busca da OLX ("hilux", "vara de pesca", "frente mar"). */
   termo: string;
@@ -159,6 +156,8 @@ export interface EstadoRobo {
   proximoEnvioApos: number;
   /** Última leitura de cada busca (por id) e do chat. */
   ultimaBuscaEm: Record<string, number>;
+  /** Quantas rodadas cada busca já fez: com muitos lugares, cada rodada lê a vez seguinte deles (tarefa.ts). */
+  giroBusca: Record<string, number>;
   ultimoMonitorEm: number;
   /** Pausa automática (ms) depois de bloqueio ou pedido de verificação da OLX. */
   pausadoAte: number;
@@ -195,7 +194,7 @@ export function configPadrao(): Config {
 }
 
 export function estadoRoboVazio(): EstadoRobo {
-  return { ultimaExecucao: null, ultimaAcao: null, sessao: 'desconhecida', ultimoErro: null, envios: [], proximoEnvioApos: 0, ultimaBuscaEm: {}, ultimoMonitorEm: 0, pausadoAte: 0, extensaoVistaEm: null, extensaoVersao: null };
+  return { ultimaExecucao: null, ultimaAcao: null, sessao: 'desconhecida', ultimoErro: null, envios: [], proximoEnvioApos: 0, ultimaBuscaEm: {}, giroBusca: {}, ultimoMonitorEm: 0, pausadoAte: 0, extensaoVistaEm: null, extensaoVersao: null };
 }
 
 /** Quem usa o serviço: cada cliente tem o seu funil, a sua configuração e a sua extensão. */

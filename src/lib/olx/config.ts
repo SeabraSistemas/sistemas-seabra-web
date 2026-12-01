@@ -1,4 +1,4 @@
-import { CATEGORIAS, montarUrlsBusca, slugValido, ufValida } from '@/lib/olx/busca-url';
+import { CATEGORIAS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
 import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
@@ -76,8 +76,11 @@ function busca(v: unknown, i: number): Busca | null {
   const r = regras(o.regras);
   const montada = filtros(o.montada);
   if (montada) {
-    // Município escolhido no seletor vira o filtro de cidade; ano e km só valem para veículo.
-    if (montada.municipios.length > 0) r.cidades = montada.municipios.map((m) => m.nome);
+    // Município tem endereço próprio na OLX; o filtro de cidade fica só de reserva, e só quando a busca é toda
+    // de municípios: com um estado inteiro junto, ele recusaria os anúncios desse estado (o card não traz a UF).
+    // Busca montada não tem o campo de cidades na tela, então nada que sobrou do modo "colar endereço" vale aqui.
+    r.cidades = montada.municipios.length > 0 && ufsInteiras(montada).length === 0 ? montada.municipios.map((m) => m.nome) : [];
+    // Ano e km só valem para veículo.
     if (!CATEGORIAS[montada.categoria].temAno) Object.assign(r, { anoMin: null, anoMax: null, kmMax: null });
   }
   // Montada pelos campos: os endereços são sempre recalculados aqui, nunca confiados ao que veio do navegador.

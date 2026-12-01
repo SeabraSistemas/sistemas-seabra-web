@@ -146,14 +146,23 @@ async function bloqueio(motivo) {
   await status(`parado: ${motivo}`);
 }
 
+/** O endereço sem o número da página: as páginas 1, 2… do mesmo lugar têm a mesma base. */
+function baseDaBusca(url) {
+  try { const u = new URL(url); u.searchParams.delete('o'); return u.toString(); } catch (e) { return url; }
+}
+
 async function tarefaBuscar(t) {
   let total = 0;
+  // Lugar cujos anúncios acabaram (a OLX passou a completar com outras cidades): as próximas páginas dele são só isso.
+  const acabou = new Set();
   for (const url of t.urls) {
+    if (acabou.has(baseDaBusca(url))) continue;
     const r = await comJanela(url, (id) => rodar(id, olxLerBusca));
     if (!r) throw new Error('não consegui ler a busca');
     if (r.bloqueado) return bloqueio(r.bloqueado);
     if (r.deslogado) { await enviarResultado({ tipo: 'sessao', logado: false }); avisar('Prospecção OLX', 'Você não está logado na OLX neste Chrome.', true); }
-    const res = await enviarResultado({ tipo: 'buscar', buscaId: t.buscaId, cards: r.cards });
+    if (r.expandiu) acabou.add(baseDaBusca(url));
+    const res = await enviarResultado({ tipo: 'buscar', buscaId: t.buscaId, cards: r.cards, url });
     total += r.cards.length;
     await status(`busca "${t.nome}": ${r.cards.length} cards, ${res.novos ?? 0} novos, ${res.aFila ?? 0} na fila`);
     await dorme(aleat(6000, 15000));
