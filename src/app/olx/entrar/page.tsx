@@ -22,10 +22,6 @@ export default async function EntrarPage({ searchParams }: { searchParams: Promi
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-widest text-muted-foreground">Sistema Seabra</p>
         <h1 className="font-display text-4xl">Prospecção OLX</h1>
-        <p className="text-justify text-sm text-muted-foreground hyphens-auto">
-          O robô procura os anúncios que você escolheu, manda a primeira mensagem no ritmo de uma pessoa e avisa quando o vendedor responde. Você entra só para assumir a
-          conversa.
-        </p>
       </div>
       <form method="post" action="/olx/api/entrar" className="space-y-4 rounded-xl border border-border bg-card p-5">
         <label className="block space-y-1">
@@ -41,9 +37,6 @@ export default async function EntrarPage({ searchParams }: { searchParams: Promi
           Entrar
         </button>
       </form>
-      <p className="text-justify text-xs text-muted-foreground hyphens-auto">
-        O acesso é criado por mim quando você contrata o serviço. Esqueceu a senha? Me chame que eu gero uma provisória.
-      </p>
     </main>
   );
 }
