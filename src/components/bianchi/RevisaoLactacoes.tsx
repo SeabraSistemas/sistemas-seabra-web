@@ -392,7 +392,7 @@ export function FichaAnimal({
                 a.status === 'ativo' ? 'No rebanho' : 'Fora do rebanho',
                 a.raca,
                 a.nascimento ? `nascida em ${formatarData(a.nascimento)}` : null,
-                `${det.crias.length} ${det.crias.length === 1 ? 'parto registrado' : 'partos registrados'}`,
+                `${det.crias.length} ${det.crias.length === 1 ? 'cria registrada' : 'crias registradas'}`,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -406,7 +406,7 @@ export function FichaAnimal({
         <div className="mt-4">
           <GraficoLactacoes det={det} destaque={destaque} />
           <p className="mt-1 text-xs text-ink-2">
-            Faixas: lactações (L1, L2…). Pontos: controles em litros. Linha tracejada laranja: parto registrado.
+            Faixas: lactações (L1, L2…). Pontos: controles em litros. Linha tracejada: nascimento de cria registrada com esta mãe (inclui filhos de transferência de embrião, que nascem de receptoras); várias crias juntas formam uma faixa mais grossa.
           </p>
         </div>
       </section>
@@ -433,7 +433,7 @@ export function FichaAnimal({
               <Linha rotulo={`Primeiro controle da L${n + 1}`} valor={p.primeiroControle ? `${formatarData(p.primeiroControle.data)} · ${formatarNumero(p.primeiroControle.litros, 2)} L` : '–'} />
               <Linha rotulo="Intervalo entre os dois controles" valor={p.diasEntreControles != null ? `${p.diasEntreControles} dias` : '–'} forte />
               <Linha
-                rotulo="Parto registrado entre as duas"
+                rotulo="Cria nascida entre as duas"
                 valor={p.partosEntre.length ? p.partosEntre.map((c) => `cria ${c.numero} em ${formatarData(c.nascimento)}`).join(', ') : 'Nenhum'}
                 forte
               />

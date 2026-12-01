@@ -14,7 +14,7 @@ const M = { esq: 40, dir: 12, topo: 14, base: 28 };
 export function GraficoLactacoes({ det, destaque }: { det: DetalheAnimal; destaque?: [number, number] | null }) {
   const lacts = [...det.lactacoes].sort((a, b) => diaNumero(a.inicio) - diaNumero(b.inicio));
   const datas = [
-    ...lacts.flatMap((l) => [l.inicio, l.fim ?? l.inicio]),
+    ...lacts.flatMap((l) => [l.inicio, l.fim ?? new Date().toISOString().slice(0, 10)]),
     ...det.controles.map((c) => c.data),
   ];
   if (!datas.length) return null;
@@ -45,8 +45,10 @@ export function GraficoLactacoes({ det, destaque }: { det: DetalheAnimal; destaq
       {lacts.map((l, i) => {
         const emDestaque = destaque ? destaque.includes(l.id) : false;
         const xa = px(l.inicio);
-        const xb = px(l.fim ?? l.inicio);
         const cs = controlesDa(l, det.controles);
+        // Lactação aberta: a faixa vai até o último controle dela (ou até hoje).
+        const fimFaixa = l.fim ?? cs[cs.length - 1]?.data ?? new Date().toISOString().slice(0, 10);
+        const xb = px(fimFaixa);
         return (
           <g key={l.id}>
             <rect
@@ -89,7 +91,7 @@ export function GraficoLactacoes({ det, destaque }: { det: DetalheAnimal; destaq
         return (
           <g key={`${c.numero}-${c.nascimento}`}>
             <line x1={x} x2={x} y1={M.topo} y2={A - M.base} stroke="var(--aviso)" strokeDasharray="4 3" strokeWidth={1.5} />
-            <title>{`Parto: cria ${c.numero} em ${formatarData(c.nascimento)}`}</title>
+            <title>{`Cria ${c.numero} nascida em ${formatarData(c.nascimento)}`}</title>
           </g>
         );
       })}
