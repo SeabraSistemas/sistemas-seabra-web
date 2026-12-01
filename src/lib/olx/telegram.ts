@@ -164,6 +164,14 @@ export const avisoBloqueio = (c: Pick<Cliente, 'nome'>, motivo: string) =>
 export const avisoSaiuDaOlx = (c: Pick<Cliente, 'nome'>) =>
   `⚠️ <b>A OLX saiu da sua conta</b> no Chrome onde a extensão roda.\n\nEntre de novo na OLX nesse Chrome para o robô voltar a trabalhar.${rodape(c)}`;
 
+/** Para o administrador: alguém relatou um problema no painel. O botão só sai com link https. */
+export function avisoRelato(quem: Pick<Cliente, 'nome' | 'email'>, texto: string, temImagem: boolean, aba: string | null, linkAdmin: string): { texto: string; botoes: Botao[][] } {
+  const corpo = texto ? html(texto.length > 600 ? `${texto.slice(0, 600)}…` : texto) : '<i>(sem texto, só o print)</i>';
+  const extras = [temImagem ? 'com print' : 'sem print', aba ? `aba ${html(aba)}` : null].filter(Boolean).join(' · ');
+  const msg = `🐞 <b>Problema relatado</b> por ${html(quem.nome)} (${html(quem.email)})\n\n${corpo}\n\n<i>${extras}</i>`;
+  return { texto: msg, botoes: linkAdmin.startsWith('https://') ? [[{ text: 'Ver em /olx/admin', url: linkAdmin }]] : [] };
+}
+
 export const avisoTeste = (c: Pick<Cliente, 'nome'>) => `🔔 Teste: os avisos da Prospecção OLX estão chegando aqui.${rodape(c)}`;
 
 const AJUDA =

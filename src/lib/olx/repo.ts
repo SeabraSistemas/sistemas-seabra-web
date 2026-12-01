@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { NovoRelato, Relato, StatusRelato } from '@/lib/olx/relatos';
 import type { ChaveDoc, Cliente } from '@/lib/olx/tipos';
 
 /**
@@ -44,6 +45,12 @@ export interface Repo {
   /** Ajustes do serviço inteiro (ex.: o bot do Telegram). */
   lerAjuste<T>(chave: string): Promise<T | null>;
   gravarAjuste<T>(chave: string, valor: T): Promise<void>;
+  /** "Relatar um problema" (relatos.ts). A lista vem sem a imagem; ela é lida uma a uma. */
+  criarRelato(r: NovoRelato): Promise<string>;
+  listarRelatos(limite: number): Promise<Relato[]>;
+  imagemRelato(id: string): Promise<string | null>;
+  marcarRelato(id: string, status: StatusRelato, agora: number): Promise<boolean>;
+  contarRelatosDesde(clienteId: string, desde: number): Promise<number>;
 }
 
 // ── memória (testes) ──────────────────────────────────────────────────────────────────────────────
@@ -113,6 +120,31 @@ export class RepoMemoria implements Repo {
   }
   async gravarAjuste<T>(chave: string, valor: T) {
     this.ajustes.set(chave, structuredClone(valor));
+  }
+  relatos: (Relato & { imagem: string | null })[] = [];
+  async criarRelato(r: NovoRelato) {
+    const id = `r${this.relatos.length + 1}`;
+    this.relatos.push({ id, clienteId: r.clienteId, criadoEm: r.criadoEm, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.imagem != null, imagem: r.imagem, status: 'novo', resolvidoEm: null });
+    return id;
+  }
+  async listarRelatos(limite: number) {
+    return [...this.relatos]
+      .sort((a, b) => b.criadoEm - a.criadoEm)
+      .slice(0, limite)
+      .map((r) => ({ id: r.id, clienteId: r.clienteId, criadoEm: r.criadoEm, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.temImagem, status: r.status, resolvidoEm: r.resolvidoEm }));
+  }
+  async imagemRelato(id: string) {
+    return this.relatos.find((r) => r.id === id)?.imagem ?? null;
+  }
+  async marcarRelato(id: string, status: StatusRelato, agora: number) {
+    const r = this.relatos.find((x) => x.id === id);
+    if (!r) return false;
+    r.status = status;
+    r.resolvidoEm = status === 'resolvido' ? agora : null;
+    return true;
+  }
+  async contarRelatosDesde(clienteId: string, desde: number) {
+    return this.relatos.filter((r) => r.clienteId === clienteId && r.criadoEm >= desde).length;
   }
 }
 
@@ -256,5 +288,56 @@ export class RepoSupabase implements Repo {
   async gravarAjuste<T>(chave: string, valor: T) {
     const { error } = await this.db.from('olx_ajustes').upsert({ chave, valor, atualizado_em: new Date().toISOString() });
     if (error) throw new Error(`olx_ajustes: ${error.message}`);
+  }
+  async criarRelato(r: NovoRelato) {
+    const { data, error } = await this.db
+      .from('olx_relatos')
+      .insert({ cliente_id: r.clienteId, criado_em: new Date(r.criadoEm).toISOString(), texto: r.texto, contexto: r.contexto, imagem: r.imagem })
+      .select('id')
+      .single();
+    if (error) throw new Error(`olx_relatos: ${error.message}`);
+    return (data as { id: string }).id;
+  }
+  async listarRelatos(limite: number) {
+    const { data, error } = await this.db
+      .from('olx_relatos')
+      .select('id, cliente_id, criado_em, texto, contexto, tem_imagem, status, resolvido_em')
+      .order('criado_em', { ascending: false })
+      .limit(limite);
+    if (error) throw new Error(`olx_relatos: ${error.message}`);
+    type Linha = { id: string; cliente_id: string; criado_em: string; texto: string; contexto: Record<string, string> | null; tem_imagem: boolean; status: StatusRelato; resolvido_em: string | null };
+    return (data as Linha[]).map((l) => ({
+      id: l.id,
+      clienteId: l.cliente_id,
+      criadoEm: Date.parse(l.criado_em),
+      texto: l.texto,
+      contexto: l.contexto ?? {},
+      temImagem: l.tem_imagem,
+      status: l.status,
+      resolvidoEm: l.resolvido_em ? Date.parse(l.resolvido_em) : null,
+    }));
+  }
+  async imagemRelato(id: string) {
+    const { data, error } = await this.db.from('olx_relatos').select('imagem').eq('id', id).maybeSingle();
+    if (error) throw new Error(`olx_relatos: ${error.message}`);
+    return (data as { imagem: string | null } | null)?.imagem ?? null;
+  }
+  async marcarRelato(id: string, status: StatusRelato, agora: number) {
+    const { data, error } = await this.db
+      .from('olx_relatos')
+      .update({ status, resolvido_em: status === 'resolvido' ? new Date(agora).toISOString() : null })
+      .eq('id', id)
+      .select('id');
+    if (error) throw new Error(`olx_relatos: ${error.message}`);
+    return Array.isArray(data) && data.length === 1;
+  }
+  async contarRelatosDesde(clienteId: string, desde: number) {
+    const { count, error } = await this.db
+      .from('olx_relatos')
+      .select('id', { count: 'exact', head: true })
+      .eq('cliente_id', clienteId)
+      .gte('criado_em', new Date(desde).toISOString());
+    if (error) throw new Error(`olx_relatos: ${error.message}`);
+    return count ?? 0;
   }
 }

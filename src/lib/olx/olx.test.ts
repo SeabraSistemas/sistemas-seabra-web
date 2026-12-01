@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { aplicarRegras } from '@/lib/olx/filtro';
 import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca, nomeAutomatico, rotuloEndereco, rotuloLugar, slugLugar } from '@/lib/olx/busca-url';
 import { versaoMenor } from '@/lib/olx/extensao';
+import { lerRelato, MAX_IMAGEM_RELATO } from '@/lib/olx/relatos';
+import { avisoRelato } from '@/lib/olx/telegram';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
@@ -677,4 +679,38 @@ test('municípios: todo nome do IBGE vira um caminho válido na OLX, e as exceç
     assert.ok(lista[uf].includes(nome), `${k} está na lista do IBGE`);
     assert.notEqual(caminhoMunicipio({ uf, nome }), `estado-${uf}/${slugLugar(nome)}`, `${k} foge da regra`);
   }
+});
+
+test('relatar problema: texto e print conferidos, contexto só com o que o navegador pode contar', async () => {
+  const png = 'data:image/jpeg;base64,' + 'A'.repeat(100);
+  assert.deepEqual(lerRelato({ texto: '  Cliquei em salvar\r\ne sumiu  ', imagem: png, contexto: { aba: 'O que buscar', modo: 'real', pagina: '/olx' } }), {
+    texto: 'Cliquei em salvar\ne sumiu',
+    imagem: png,
+    contexto: { aba: 'O que buscar', pagina: '/olx' },
+  });
+  assert.deepEqual(lerRelato({ texto: '', imagem: png }), { texto: '', imagem: png, contexto: {} }, 'só o print vale');
+  assert.ok('erro' in lerRelato({ texto: '   ' }), 'sem texto e sem print, recusa');
+  assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'javascript:alert(1)' }), 'imagem só como data URL de imagem');
+  assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'data:image/svg+xml;base64,AAAA' }), 'svg não');
+  assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'data:image/jpeg;base64,' + 'A'.repeat(MAX_IMAGEM_RELATO) }), 'grande demais');
+  assert.equal((lerRelato({ texto: 'x'.repeat(5000) }) as { texto: string }).texto.length, 4000);
+
+  // o aviso do Telegram escapa o texto do cliente e só põe botão com https
+  const a = avisoRelato({ nome: 'Ana <b>', email: 'ana@x.com' }, 'quebrou <script>', true, 'Resultados', 'https://www.sistemaseabra.com.br/olx/admin#relatos');
+  assert.match(a.texto, /Ana &lt;b&gt;/);
+  assert.match(a.texto, /quebrou &lt;script&gt;/);
+  assert.match(a.texto, /com print · aba Resultados/);
+  assert.equal(a.botoes.length, 1);
+  assert.equal(avisoRelato({ nome: 'Ana', email: 'a@x.com' }, '', false, null, 'http://localhost:3000/olx/admin').botoes.length, 0);
+
+  // repositório em memória: cria, lista sem imagem, lê a imagem, marca, conta por dia
+  const r = new RepoMemoria();
+  const id = await r.criarRelato({ clienteId: 'c1', criadoEm: AGORA, texto: 'oi', contexto: { aba: 'Resultados' }, imagem: png });
+  const [l] = await r.listarRelatos(10);
+  assert.deepEqual([l.id, l.temImagem, l.status, 'imagem' in l], [id, true, 'novo', false]);
+  assert.equal(await r.imagemRelato(id), png);
+  assert.equal(await r.marcarRelato(id, 'resolvido', AGORA + 1), true);
+  assert.equal((await r.listarRelatos(10))[0].resolvidoEm, AGORA + 1);
+  assert.equal(await r.contarRelatosDesde('c1', AGORA - 1), 1);
+  assert.equal(await r.contarRelatosDesde('c2', 0), 0);
 });

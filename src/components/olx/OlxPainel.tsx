@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { RelatarProblema } from '@/components/olx/RelatarProblema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -506,6 +507,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           >
             {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
+          <RelatarProblema aba={aba} api={api} />
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
           <form method="post" action="/olx/api/sair">
             <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>

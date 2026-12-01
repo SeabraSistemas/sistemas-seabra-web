@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Bell, Copy, KeyRound, LogOut, Plus, Unplug } from 'lucide-react';
+import { AlertTriangle, Bell, Bug, Check, Copy, ImageIcon, KeyRound, LogOut, Plus, RotateCcw, Unplug } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
+import { ROTULOS_CONTEXTO } from '@/lib/olx/relatos';
 
 interface Linha {
   id: string;
@@ -130,6 +131,122 @@ function BotTelegram({ ligados }: { ligados: number }) {
   );
 }
 
+interface RelatoLinha {
+  id: string;
+  clienteId: string;
+  criadoEm: number;
+  texto: string;
+  contexto: Record<string, string>;
+  temImagem: boolean;
+  status: 'novo' | 'resolvido';
+  resolvidoEm: number | null;
+  cliente: { nome: string; email: string };
+}
+
+/** O que os clientes relataram pelo botão "Relatar problema" do painel. */
+function Relatos() {
+  const [lista, setLista] = useState<RelatoLinha[] | null>(null);
+  const [verResolvidos, setVerResolvidos] = useState(false);
+  const [imagens, setImagens] = useState<Record<string, string>>({});
+  const [erro, setErro] = useState<string | null>(null);
+  const ler = useCallback(async () => {
+    const r = await fetch('/olx/api/admin/relatos', { cache: 'no-store' });
+    if (r.ok) setLista(((await r.json()) as { relatos: RelatoLinha[] }).relatos);
+    else setErro('Não consegui ler os relatos.');
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na montagem; o setState só roda depois do fetch
+    ler();
+    const t = setInterval(ler, 60_000);
+    return () => clearInterval(t);
+  }, [ler]);
+
+  async function verImagem(id: string) {
+    const r = await fetch(`/olx/api/admin/relatos?imagem=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const j = (await r.json().catch(() => ({}))) as { imagem?: string | null };
+    if (r.ok && j.imagem) setImagens((m) => ({ ...m, [id]: j.imagem as string }));
+    else setErro('Não consegui abrir o print.');
+  }
+  async function marcar(id: string, status: 'novo' | 'resolvido') {
+    const r = await fetch('/olx/api/admin/relatos', { method: 'PATCH', headers: CAB, body: JSON.stringify({ id, status }) });
+    if (!r.ok) setErro('Não consegui marcar.');
+    ler();
+  }
+
+  const novos = lista?.filter((r) => r.status === 'novo') ?? [];
+  const mostrados = (lista ?? []).filter((r) => verResolvidos || r.status === 'novo');
+  return (
+    <section id="relatos" className={cn('space-y-3 rounded-lg border p-4', novos.length > 0 ? 'border-amber-500/50' : 'border-border')}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-medium">
+          <Bug className="size-4" /> Problemas relatados
+          {novos.length > 0 && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{novos.length} {novos.length === 1 ? 'novo' : 'novos'}</span>}
+        </h2>
+        {lista && lista.length > novos.length && (
+          <button className="text-xs text-muted-foreground underline" onClick={() => setVerResolvidos(!verResolvidos)}>
+            {verResolvidos ? 'Esconder os resolvidos' : `Ver os resolvidos (${lista.length - novos.length})`}
+          </button>
+        )}
+      </div>
+      {erro && <p className="text-sm text-red-300">{erro}</p>}
+      {!lista ? (
+        <p className="text-sm text-muted-foreground">Carregando…</p>
+      ) : mostrados.length === 0 ? (
+        <p className={texto}>Nenhum problema em aberto. Quando um cliente tocar em “Relatar problema” no painel, o relato aparece aqui (e no seu Telegram, se você ligou os avisos no seu painel).</p>
+      ) : (
+        <ul className="space-y-3">
+          {mostrados.map((r) => (
+            <li key={r.id} className={cn('space-y-2 rounded-md border p-3 text-sm', r.status === 'novo' ? 'border-border bg-muted/20' : 'border-border/60 opacity-70')}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-medium">{r.cliente.nome}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {r.cliente.email} · {quando(r.criadoEm)}
+                    {r.status === 'resolvido' && ` · resolvido ${quando(r.resolvidoEm)}`}
+                  </div>
+                </div>
+                <Button size="sm" variant={r.status === 'novo' ? 'default' : 'outline'} onClick={() => marcar(r.id, r.status === 'novo' ? 'resolvido' : 'novo')}>
+                  {r.status === 'novo' ? <Check className="size-4" /> : <RotateCcw className="size-4" />} {r.status === 'novo' ? 'Resolvido' : 'Reabrir'}
+                </Button>
+              </div>
+              {r.texto ? <p className="whitespace-pre-wrap text-justify hyphens-auto">{r.texto}</p> : <p className="text-xs italic text-muted-foreground">Sem texto, só o print.</p>}
+              {r.temImagem &&
+                (imagens[r.id] ? (
+                  <a href={imagens[r.id]} target="_blank" rel="noreferrer" title="Abrir o print inteiro">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- print guardado no banco (data URL) */}
+                    <img src={imagens[r.id]} alt={`Print enviado por ${r.cliente.nome}`} className="max-h-96 w-full rounded-md border border-border object-contain" />
+                  </a>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => verImagem(r.id)}>
+                    <ImageIcon className="size-4" /> Ver o print
+                  </Button>
+                ))}
+              <dl className="grid gap-x-4 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-2">
+                {Object.keys(ROTULOS_CONTEXTO)
+                  .filter((k) => r.contexto[k])
+                  .map((k) => (
+                    <div key={k} className="flex min-w-0 gap-1">
+                      <dt className="shrink-0">{ROTULOS_CONTEXTO[k]}:</dt>
+                      <dd className="truncate text-foreground/80" title={r.contexto[k]}>
+                        {r.contexto[k]}
+                      </dd>
+                    </div>
+                  ))}
+                {r.contexto.relatadoPor && (
+                  <div className="flex gap-1">
+                    <dt>Relatado por:</dt>
+                    <dd className="text-foreground/80">{r.contexto.relatadoPor}</dd>
+                  </div>
+                )}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function OlxAdmin() {
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [agora, setAgora] = useState(0);
@@ -189,6 +306,8 @@ export function OlxAdmin() {
 
       {erro && <p className="rounded-md bg-red-500/15 p-2 text-sm text-red-300">{erro}</p>}
       {senha && <SenhaGerada email={senha.email} senha={senha.senha} fechar={() => setSenha(null)} />}
+
+      <Relatos />
 
       <section className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="font-medium">Novo cliente</h2>
