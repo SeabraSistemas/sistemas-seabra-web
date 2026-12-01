@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, Check, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { CATEGORIAS, descreverBusca, filtrosVazios, montarUrlsBusca, NEGOCIOS, porRodada, rotuloLugar, TIPOS_IMOVEL, UFS } from '@/lib/olx/busca-url';
+import { CATEGORIAS, descreverBusca, filtrosVazios, MAX_PAGINAS_RODADA, montarUrlsBusca, NEGOCIOS, porRodada, rotuloLugar, TIPOS_IMOVEL, ufsInteiras, UFS } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
 import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -57,8 +57,6 @@ const dataHora = (ms: number | null) =>
 const linkConversa = (id: string) => `https://chat.olx.com.br/?list-id=${encodeURIComponent(id)}`;
 const dia = (ms: number | null) => (ms == null ? '—' : new Date(ms).toLocaleDateString('pt-BR'));
 const dinheiro = (n: number | null) => (n == null ? '—' : `R$ ${n.toLocaleString('pt-BR')}`);
-const linhas = (t: string) => t.split('\n').map((s) => s.trim()).filter(Boolean);
-const virgulas = (t: string) => t.split(',').map((s) => s.trim()).filter(Boolean);
 const numOuNull = (t: string) => (t.trim() === '' ? null : Number(t));
 const horas = (de: number, ate: number) => Array.from({ length: ate - de + 1 }, (_, i) => de + i);
 const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
@@ -66,13 +64,79 @@ const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
 const campo = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
 const area = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm';
 
-function Rotulo({ texto: t, children, dica }: { texto: string; children: React.ReactNode; dica?: string }) {
+/** Fecha o que estiver aberto (lista, explicação) ao tocar fora, apertar Esc ou rolar a página (`rolar`). */
+function useFecharFora(ref: React.RefObject<HTMLElement | null>, aberto: boolean, fechar: () => void, rolar = false) {
+  const f = useRef(fechar);
+  useEffect(() => {
+    f.current = fechar;
+  });
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) f.current();
+    };
+    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && f.current();
+    const rolou = () => f.current();
+    document.addEventListener('pointerdown', fora);
+    document.addEventListener('keydown', tecla);
+    if (rolar) window.addEventListener('scroll', rolou, true);
+    return () => {
+      document.removeEventListener('pointerdown', fora);
+      document.removeEventListener('keydown', tecla);
+      if (rolar) window.removeEventListener('scroll', rolou, true);
+    };
+  }, [aberto, ref, rolar]);
+}
+
+/** O "i" ao lado de um rótulo: um toque abre a explicação, tocar fora fecha. */
+function Explica({ partes }: { partes: string[] }) {
+  const [pos, setPos] = useState<React.CSSProperties | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  useFecharFora(ref, pos != null, () => setPos(null), true);
+  function alternar() {
+    if (pos) return setPos(null);
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const largura = Math.min(340, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - largura - 8));
+    setPos(r.bottom + 280 < window.innerHeight ? { left, width: largura, top: r.bottom + 6 } : { left, width: largura, bottom: window.innerHeight - r.top + 6 });
+  }
   return (
-    <label className="block space-y-1">
-      <span className="text-xs font-medium text-muted-foreground">{t}</span>
+    <span ref={ref} className="inline-flex">
+      <button
+        type="button"
+        aria-label="Como funciona"
+        aria-expanded={pos != null}
+        onClick={alternar}
+        className={cn('inline-flex size-5 items-center justify-center rounded-full hover:text-foreground', pos ? 'text-foreground' : 'text-muted-foreground')}
+      >
+        <Info className="size-4" />
+      </button>
+      {pos && (
+        <span role="note" style={pos} className="fixed z-50 block space-y-2 rounded-md border border-border bg-card p-3 text-sm font-normal leading-relaxed text-foreground shadow-xl">
+          {partes.map((p, i) => (
+            <span key={i} className="block text-justify hyphens-auto">
+              {p}
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Rótulo de campo. Com `info`, ganha o "i" e vira div (um botão dentro de <label> roubaria o clique do campo). */
+function Rotulo({ texto: t, children, dica, info }: { texto: string; children: React.ReactNode; dica?: string; info?: string[] }) {
+  const Caixa = info ? 'div' : 'label';
+  return (
+    <Caixa className="block space-y-1">
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        {t}
+        {info && <Explica partes={info} />}
+      </span>
       {children}
       {dica && <span className="block text-xs text-muted-foreground/80">{dica}</span>}
-    </label>
+    </Caixa>
   );
 }
 
@@ -80,13 +144,183 @@ function Numero({ valor, onChange, ...r }: { valor: number | null; onChange: (n:
   return <input {...r} type="number" className={campo} value={valor ?? ''} onChange={(e) => onChange(numOuNull(e.target.value))} />;
 }
 
+interface Opcao {
+  valor: string;
+  rotulo: string;
+  /** Título do grupo (o estado, na lista de municípios). */
+  grupo?: string;
+}
+
+/** Lista de marcar que abre por cima: escolhe um ou vários, sem digitar. O filtro só encurta a lista. */
+function ListaMarcar({ resumo, opcoes, marcados, alternar, limpar, filtro, bloqueio }: {
+  resumo: string;
+  opcoes: Opcao[];
+  marcados: Set<string>;
+  alternar: (valor: string) => void;
+  limpar: () => void;
+  /** Texto do filtro dentro da lista (para listas longas, como os 645 municípios de SP). */
+  filtro?: string;
+  /** Motivo de a lista estar fechada (ex.: escolher o estado antes). */
+  bloqueio?: string | null;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [busca, setBusca] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useFecharFora(ref, aberto, () => setAberto(false));
+  const q = semAcento(busca);
+  const visiveis = q ? opcoes.filter((o) => semAcento(o.rotulo).includes(q)) : opcoes;
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        disabled={Boolean(bloqueio)}
+        aria-expanded={aberto}
+        onClick={() => setAberto(!aberto)}
+        className={cn(campo, 'flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60', aberto && 'border-foreground')}
+      >
+        <span className={cn('truncate', (bloqueio || marcados.size === 0) && 'text-muted-foreground')}>{bloqueio || resumo}</span>
+        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-180')} />
+      </button>
+      {aberto && (
+        <div className="absolute inset-x-0 top-10 z-30 rounded-md border border-border bg-card shadow-xl">
+          <div className="flex items-center gap-2 border-b border-border p-2">
+            {filtro ? (
+              <input className={cn(campo, 'h-8')} value={busca} placeholder={filtro} onChange={(e) => setBusca(e.target.value)} />
+            ) : (
+              <span className="flex-1 text-xs text-muted-foreground">{marcados.size === 0 ? 'Nada marcado' : `${marcados.size} marcado${marcados.size === 1 ? '' : 's'}`}</span>
+            )}
+            {marcados.size > 0 && (
+              <button type="button" className="shrink-0 text-xs text-muted-foreground underline hover:text-foreground" onClick={limpar}>
+                Desmarcar tudo
+              </button>
+            )}
+          </div>
+          <div className="max-h-72 overflow-y-auto p-1">
+            {visiveis.map((o, i) => (
+              <Fragment key={o.valor}>
+                {o.grupo && (i === 0 || visiveis[i - 1].grupo !== o.grupo) && (
+                  <div className="sticky top-0 z-10 bg-card px-2 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{o.grupo}</div>
+                )}
+                <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50">
+                  <input type="checkbox" checked={marcados.has(o.valor)} onChange={() => alternar(o.valor)} />
+                  {o.rotulo}
+                </label>
+              </Fragment>
+            ))}
+            {visiveis.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Nada com esse nome nos estados marcados.</p>}
+          </div>
+          <div className="flex justify-end border-t border-border p-2">
+            <Button size="sm" type="button" onClick={() => setAberto(false)}>
+              Pronto
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Etiquetas soltas com ×. */
+function Chips({ itens, tirar }: { itens: { chave: string; rotulo: string }[]; tirar: (chave: string) => void }) {
+  if (itens.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {itens.map((x) => (
+        <span key={x.chave} className="inline-flex items-center gap-1 rounded-full border border-border bg-background py-1 pl-2.5 pr-1.5 text-xs">
+          {x.rotulo}
+          <button type="button" aria-label={`Tirar ${x.rotulo}`} className="rounded-full px-1 text-muted-foreground hover:text-foreground" onClick={() => tirar(x.chave)}>
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
- * Campo de lista separada por vírgula que só vira lista ao sair do campo (deixa digitar a vírgula em paz).
- * Quem usa passa `key` com o valor salvo, para o campo recomeçar quando o valor muda por fora.
+ * Palavras uma a uma: escreve, toca em Adicionar (ou Enter) e ela vira etiqueta. Vírgula também separa, para
+ * quem digitar "leilão, sinistro" de uma vez. Ao sair do campo, o que ficou escrito entra sozinho (não se perde).
  */
-function Virgulas({ valor, onChange, placeholder }: { valor: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
-  const [t, setT] = useState(valor.join(', '));
-  return <input className={campo} value={t} placeholder={placeholder} onChange={(e) => setT(e.target.value)} onBlur={() => onChange(virgulas(t))} />;
+function Etiquetas({ valor, onChange, placeholder, max = 20 }: { valor: string[]; onChange: (v: string[]) => void; placeholder?: string; max?: number }) {
+  const [t, setT] = useState('');
+  function adicionar() {
+    const novas = t.split(',').map((s) => s.trim().slice(0, 60)).filter(Boolean);
+    if (novas.length === 0) return;
+    const ja = new Set(valor.map(semAcento));
+    const junta = [...valor];
+    for (const n of novas) {
+      if (!ja.has(semAcento(n))) {
+        junta.push(n);
+        ja.add(semAcento(n));
+      }
+    }
+    onChange(junta.slice(0, max));
+    setT('');
+  }
+  const cheio = valor.length >= max;
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <input
+          className={campo}
+          value={t}
+          disabled={cheio}
+          placeholder={cheio ? `Limite de ${max} palavras` : placeholder}
+          onChange={(e) => setT(e.target.value)}
+          onBlur={adicionar}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              adicionar();
+            }
+          }}
+        />
+        <Button type="button" variant="outline" className="h-9 shrink-0" disabled={cheio || !t.trim()} onClick={adicionar}>
+          <Plus className="size-4" /> Adicionar
+        </Button>
+      </div>
+      <Chips itens={valor.map((v) => ({ chave: v, rotulo: v }))} tirar={(c) => onChange(valor.filter((v) => v !== c))} />
+    </div>
+  );
+}
+
+const MAX_VARIACOES = 10;
+
+/** Variações da mensagem, uma caixa para cada; cada envio sorteia uma. Sem quebra de linha (vai numa mensagem só). */
+function Variacoes({ valor, onChange, minimo, vazio }: { valor: string[]; onChange: (v: string[]) => void; minimo: number; vazio?: React.ReactNode }) {
+  const desconhecidas = [...new Set(valor.flatMap(variaveisDesconhecidas))];
+  return (
+    <div className="space-y-3">
+      {valor.length === 0 && vazio}
+      {valor.map((v, i) => (
+        <div key={i} className="space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Variação {i + 1}</span>
+            {valor.length > minimo && (
+              <button type="button" className="inline-flex items-center gap-1 hover:text-red-300" onClick={() => onChange(valor.filter((_, j) => j !== i))}>
+                <Trash2 className="size-3.5" /> Tirar
+              </button>
+            )}
+          </div>
+          <textarea
+            className={area}
+            rows={2}
+            value={v}
+            placeholder={i === 0 ? '[Olá|Oi], tudo bem? Vi seu anúncio do {titulo} em {cidade}. Ainda está disponível?' : 'Outro jeito de dizer a mesma coisa'}
+            onChange={(e) => onChange(valor.map((x, j) => (j === i ? e.target.value.replace(/\s*\n+\s*/g, ' ') : x)))}
+          />
+        </div>
+      ))}
+      {desconhecidas.length > 0 && <p className="text-sm text-amber-300">Variável que não existe: {desconhecidas.map((v) => `{${v}}`).join(', ')}. Ela iria como está para o anunciante.</p>}
+      {valor.length < MAX_VARIACOES ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...valor, ''])}>
+          <Plus className="size-4" /> {valor.length === 0 ? 'Escrever mensagem só para esta busca' : 'Adicionar variação'}
+        </Button>
+      ) : (
+        <p className="text-xs text-muted-foreground">Limite de {MAX_VARIACOES} variações.</p>
+      )}
+    </div>
+  );
 }
 
 export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' | 'admin' }; alvo: string | null }) {
@@ -444,10 +678,14 @@ let municipiosCache: Promise<Municipios> | null = null;
 const carregarMunicipios = () => (municipiosCache ??= fetch('/olx/municipios.json').then((r) => (r.ok ? (r.json() as Promise<Municipios>) : {})));
 const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-/** Estados (um ou vários) e, se quiser, municípios desses estados. */
+const NOME_UF = new Map(UFS.map((u) => [u.uf, u.nome]));
+const ORDEM_UF = new Map(UFS.map((u, i) => [u.uf, i]));
+const OPCOES_UF: Opcao[] = UFS.map((u) => ({ valor: u.uf, rotulo: `${u.nome} (${u.uf.toUpperCase()})` }));
+const chaveMun = (uf: string, nome: string) => `${uf}|${nome}`;
+
+/** Estados (um ou vários) e, se quiser, municípios desses estados — tudo em listas de marcar. */
 function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
   const [lista, setLista] = useState<Municipios | null>(null);
-  const [texto, setTexto] = useState('');
   useEffect(() => {
     let vivo = true;
     carregarMunicipios().then((l) => vivo && setLista(l));
@@ -456,84 +694,76 @@ function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
     };
   }, []);
   const chaveUfs = m.ufs.join(',');
-  const opcoes = useMemo(() => {
-    const ufs = chaveUfs ? chaveUfs.split(',') : Object.keys(lista ?? {});
-    return ufs.flatMap((uf) => (lista?.[uf] ?? []).map((nome) => ({ uf, nome, rotulo: `${nome} — ${uf.toUpperCase()}` })));
+  const opcoesMun = useMemo(() => {
+    const ufs = chaveUfs ? chaveUfs.split(',') : [];
+    return ufs.flatMap((uf) =>
+      [...(lista?.[uf] ?? [])]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+        .map((nome) => ({ valor: chaveMun(uf, nome), rotulo: nome, grupo: ufs.length > 1 ? NOME_UF.get(uf) : undefined })),
+    );
   }, [lista, chaveUfs]);
-  const trocarUf = (uf: string) =>
-    m.ufs.includes(uf) ? mudar({ ufs: m.ufs.filter((x) => x !== uf), municipios: m.municipios.filter((x) => x.uf !== uf) }) : mudar({ ufs: [...m.ufs, uf] });
-  function adicionar(valor: string) {
-    const v = semAcento(valor);
-    const achado = opcoes.find((o) => semAcento(o.rotulo) === v) ?? (opcoes.filter((o) => semAcento(o.nome) === v).length === 1 ? opcoes.find((o) => semAcento(o.nome) === v) : undefined);
-    if (!achado) return false;
-    if (!m.municipios.some((x) => x.uf === achado.uf && x.nome === achado.nome)) {
-      mudar({ municipios: [...m.municipios, { uf: achado.uf, nome: achado.nome }], ufs: m.ufs.includes(achado.uf) ? m.ufs : [...m.ufs, achado.uf] });
-    }
-    setTexto('');
-    return true;
+
+  const ufsMarcadas = new Set(m.ufs);
+  const munMarcados = new Set(m.municipios.map((x) => chaveMun(x.uf, x.nome)));
+  function trocarUf(uf: string) {
+    if (ufsMarcadas.has(uf)) return mudar({ ufs: m.ufs.filter((x) => x !== uf), municipios: m.municipios.filter((x) => x.uf !== uf) });
+    mudar({ ufs: [...m.ufs, uf].sort((a, b) => (ORDEM_UF.get(a) ?? 99) - (ORDEM_UF.get(b) ?? 99)) });
   }
-  const idLista = useId();
+  function trocarMun(chave: string) {
+    const [uf, ...resto] = chave.split('|');
+    const nome = resto.join('|');
+    mudar({ municipios: munMarcados.has(chave) ? m.municipios.filter((x) => chaveMun(x.uf, x.nome) !== chave) : [...m.municipios, { uf, nome }] });
+  }
+
+  const resumoUfs =
+    m.ufs.length === 0
+      ? 'Brasil inteiro (nenhum estado marcado)'
+      : m.ufs.length <= 2
+        ? m.ufs.map((u) => NOME_UF.get(u) ?? u.toUpperCase()).join(' e ')
+        : `${m.ufs.length} estados: ${m.ufs.map((u) => u.toUpperCase()).join(', ')}`;
+  const inteiras = m.municipios.length > 0 ? ufsInteiras(m) : [];
+  const resumoMun =
+    m.municipios.length === 0
+      ? m.ufs.length === 1
+        ? 'Estado inteiro (toque para escolher cidades)'
+        : 'Estados inteiros (toque para escolher cidades)'
+      : `${m.municipios.length} ${m.municipios.length === 1 ? 'município marcado' : 'municípios marcados'}`;
 
   return (
     <div className="space-y-3 rounded-md bg-muted/30 p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Onde buscar</span>
-        <span className="text-xs text-muted-foreground">
-          {m.ufs.length === 0 ? 'Brasil inteiro' : `${m.ufs.length} ${m.ufs.length === 1 ? 'estado' : 'estados'}`}
-          {m.municipios.length > 0 && ` · ${m.municipios.length} ${m.municipios.length === 1 ? 'município' : 'municípios'}`}
-          {m.ufs.length > 0 && (
-            <button className="ml-2 underline" onClick={() => mudar({ ufs: [], municipios: [] })}>
-              limpar
-            </button>
-          )}
-        </span>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Rotulo
+          texto="Estados"
+          info={[
+            'Marque um ou mais estados. Sem nenhum marcado, o robô busca no Brasil inteiro.',
+            'Para buscar só em algumas cidades, abra a lista de municípios ao lado: ela mostra só as cidades dos estados marcados. Estado marcado sem nenhum município é buscado inteiro.',
+          ]}
+        >
+          <ListaMarcar resumo={resumoUfs} opcoes={OPCOES_UF} marcados={ufsMarcadas} alternar={trocarUf} limpar={() => mudar({ ufs: [], municipios: [] })} />
+        </Rotulo>
+        <Rotulo
+          texto="Municípios (opcional)"
+          info={[
+            'A lista mostra só as cidades dos estados marcados. Marque quantas quiser: o robô busca direto em cada uma na OLX.',
+            'Estado marcado sem nenhum município é buscado inteiro. O campo no topo da lista serve só para achar a cidade mais rápido.',
+          ]}
+          dica={inteiras.length > 0 ? `Estado inteiro: ${inteiras.map((u) => u.toUpperCase()).join(', ')}. Nos outros, só os municípios marcados.` : undefined}
+        >
+          <ListaMarcar
+            resumo={resumoMun}
+            opcoes={opcoesMun}
+            marcados={munMarcados}
+            alternar={trocarMun}
+            limpar={() => mudar({ municipios: [] })}
+            filtro="Achar na lista…"
+            bloqueio={m.ufs.length === 0 ? 'Marque o estado primeiro' : !lista ? 'Carregando a lista de municípios…' : null}
+          />
+        </Rotulo>
       </div>
-      <div className="flex flex-wrap gap-1">
-        {UFS.map((u) => (
-          <button
-            key={u.uf}
-            title={u.nome}
-            onClick={() => trocarUf(u.uf)}
-            className={cn('h-8 w-10 rounded-md border text-xs font-medium', m.ufs.includes(u.uf) ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:text-foreground')}
-          >
-            {u.uf.toUpperCase()}
-          </button>
-        ))}
-      </div>
-      <Rotulo texto="Municípios (opcional)" dica={m.municipios.length === 0 ? 'Sem município, vale o estado inteiro. Escreva o nome e escolha na lista; dá para pôr vários.' : 'O robô busca direto em cada município na OLX. Estado marcado sem município vai inteiro.'}>
-        <input
-          className={campo}
-          list={idLista}
-          value={texto}
-          placeholder={lista ? 'Ex.: Joinville' : 'Carregando a lista de municípios…'}
-          disabled={!lista}
-          onChange={(e) => {
-            setTexto(e.target.value);
-            if (opcoes.some((o) => o.rotulo === e.target.value)) adicionar(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              adicionar(texto);
-            }
-          }}
-        />
-        <datalist id={idLista}>
-          {texto.trim().length >= 2 && opcoes.filter((o) => semAcento(o.nome).startsWith(semAcento(texto))).slice(0, 40).map((o) => <option key={o.rotulo} value={o.rotulo} />)}
-        </datalist>
-      </Rotulo>
-      {m.municipios.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {m.municipios.map((x) => (
-            <span key={`${x.uf}-${x.nome}`} className="inline-flex items-center gap-1 rounded-full bg-background px-2.5 py-1 text-xs">
-              {x.nome} — {x.uf.toUpperCase()}
-              <button aria-label={`Tirar ${x.nome}`} className="text-muted-foreground hover:text-foreground" onClick={() => mudar({ municipios: m.municipios.filter((y) => !(y.uf === x.uf && y.nome === x.nome)) })}>
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      <Chips
+        itens={m.municipios.map((x) => ({ chave: chaveMun(x.uf, x.nome), rotulo: m.ufs.length > 1 ? `${x.nome} (${x.uf.toUpperCase()})` : x.nome }))}
+        tirar={trocarMun}
+      />
     </div>
   );
 }
@@ -658,7 +888,12 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
                     <input className={campo} value={b.url} placeholder="https://www.olx.com.br/autos-e-pecas/…" onChange={(e) => editar(i, (x) => ({ ...x, url: e.target.value }))} />
                   </Rotulo>
                 </div>
-                <Rotulo texto="Só estas cidades (separe por vírgula)" dica="Vazio = todas."><Virgulas key={b.regras.cidades.join('|')} valor={b.regras.cidades} onChange={(v) => regra(i, { cidades: v })} placeholder="Joinville, Blumenau" /></Rotulo>
+                <Rotulo
+                  texto="Só estas cidades"
+                  info={['Escreva o nome de uma cidade e toque em Adicionar (ou aperte Enter); repita para pôr outras.', 'O robô só manda mensagem para anúncios dessas cidades. Sem nenhuma, vale qualquer cidade da página colada.']}
+                >
+                  <Etiquetas valor={b.regras.cidades} onChange={(v) => regra(i, { cidades: v })} placeholder="Ex.: Joinville" max={40} />
+                </Rotulo>
               </div>
             )}
 
@@ -675,19 +910,82 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               <Rotulo texto="Publicado há até (dias)"><Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} /></Rotulo>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Rotulo texto="Título precisa ter"><Virgulas key={b.regras.palavrasObrigatorias.join('|')} valor={b.regras.palavrasObrigatorias} onChange={(v) => regra(i, { palavrasObrigatorias: v })} placeholder={veiculo ? '4x4, diesel' : 'suíte, garagem'} /></Rotulo>
-              <Rotulo texto="Título não pode ter"><Virgulas key={b.regras.palavrasProibidas.join('|')} valor={b.regras.palavrasProibidas} onChange={(v) => regra(i, { palavrasProibidas: v })} placeholder={veiculo ? 'leilão, sinistro' : 'permuta, financiado'} /></Rotulo>
+              <Rotulo
+                texto="Título precisa ter"
+                info={[
+                  'Escreva uma palavra e toque em Adicionar (ou aperte Enter). Ela vira uma etiqueta logo abaixo; repita para pôr outras. Para tirar, toque no × da etiqueta.',
+                  'O robô só manda mensagem se o título do anúncio tiver todas as palavras daqui. Maiúscula e acento não fazem diferença.',
+                  veiculo ? 'Ex.: com “4x4” e “diesel”, só entram anúncios que tenham as duas no título.' : 'Ex.: com “suíte” e “garagem”, só entram anúncios que tenham as duas no título.',
+                  'Sem nenhuma palavra, qualquer título serve.',
+                ]}
+              >
+                <Etiquetas valor={b.regras.palavrasObrigatorias} onChange={(v) => regra(i, { palavrasObrigatorias: v })} placeholder={veiculo ? 'Ex.: 4x4' : 'Ex.: suíte'} max={20} />
+              </Rotulo>
+              <Rotulo
+                texto="Título não pode ter"
+                info={[
+                  'Escreva uma palavra e toque em Adicionar (ou aperte Enter). Ela vira uma etiqueta logo abaixo; repita para pôr outras. Para tirar, toque no × da etiqueta.',
+                  'Se o título tiver qualquer uma dessas palavras, o robô pula o anúncio e não manda mensagem. Ele aparece em Resultados como “Ignorado”, com o motivo. Maiúscula e acento não fazem diferença.',
+                  veiculo ? 'Ex.: leilão, sinistro, batido.' : 'Ex.: permuta, financiado.',
+                ]}
+              >
+                <Etiquetas valor={b.regras.palavrasProibidas} onChange={(v) => regra(i, { palavrasProibidas: v })} placeholder={veiculo ? 'Ex.: leilão' : 'Ex.: permuta'} max={40} />
+              </Rotulo>
             </div>
-            <div className="flex flex-wrap gap-5 text-sm">
+            <div className="flex flex-wrap items-center gap-5 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.apenasParticular} onChange={(e) => regra(i, { apenasParticular: e.target.checked })} /> Só vendedor particular</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.ignorarPatrocinados} onChange={(e) => regra(i, { ignorarPatrocinados: e.target.checked })} /> Ignorar patrocinados</label>
-              <label className="flex items-center gap-2">Páginas por lugar em cada rodada <input type="number" min={1} max={5} className="h-8 w-16 rounded-md border border-border bg-background px-2" value={b.maxPaginas} onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Number(e.target.value) || 1 }))} /></label>
+              <div className="flex items-center gap-2">
+                <span>Páginas lidas por lugar</span>
+                <Explica
+                  partes={[
+                    `A cada ${cfg.monitoramento.buscarACadaMin} min (dá para mudar na aba Mensagem e horários) o robô abre esta busca na OLX e lê as primeiras páginas, começando pelos anúncios mais novos. Cada página tem uns 50 anúncios.`,
+                    'Com 1, ele lê só a primeira página de cada lugar (os 50 mais novos). Com 2, as duas primeiras (uns 100). Como a busca se repete o dia todo, 1 ou 2 já pegam o que entrou de novo; mais páginas só trazem anúncios mais antigos.',
+                    `“Lugar” é cada estado ou município marcado. O robô lê no máximo ${MAX_PAGINAS_RODADA} páginas por vez: com muitos lugares, ele lê uma parte em cada rodada e reveza, até passar por todos.`,
+                  ]}
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  aria-label="Páginas lidas por lugar"
+                  className="h-8 w-16 rounded-md border border-border bg-background px-2"
+                  value={b.maxPaginas}
+                  onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Math.min(5, Math.max(1, Number(e.target.value) || 1)) }))}
+                />
+              </div>
             </div>
-            <Rotulo texto="Mensagem só desta busca (uma por linha; vazio usa a padrão)">
-              <textarea className={area} rows={2} value={b.mensagens.join('\n')} onChange={(e) => editar(i, (x) => ({ ...x, mensagens: e.target.value.split('\n') }))} onBlur={() => editar(i, (x) => ({ ...x, mensagens: linhas(x.mensagens.join('\n')) }))} />
+            <Rotulo
+              texto="Mensagem desta busca"
+              info={[
+                'É a primeira mensagem que o robô manda para o vendedor de cada anúncio que passou nos filtros.',
+                'Escreva o mesmo recado de jeitos diferentes, uma variação em cada caixa. A cada envio o robô sorteia uma delas. Assim as mensagens não saem todas iguais, e mensagem igual repetida em massa é justamente o que a OLX trata como spam. Quanto mais variações, melhor; o limite é 10.',
+                'Use {titulo}, {cidade} e {preco} para puxar os dados do anúncio, e [Olá|Oi|Bom dia] para o robô sortear uma das palavras.',
+                'Sem nenhuma variação aqui, esta busca usa a mensagem padrão da aba Mensagem e horários.',
+              ]}
+            >
+              <Variacoes
+                valor={b.mensagens}
+                minimo={0}
+                onChange={(v) => editar(i, (x) => ({ ...x, mensagens: v }))}
+                vazio={<p className="text-xs text-muted-foreground">Usando a mensagem padrão (aba Mensagem e horários).</p>}
+              />
             </Rotulo>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="flex flex-wrap gap-3">
+              <span className="flex flex-wrap items-center gap-3">
+                <Explica
+                  partes={
+                    m
+                      ? [
+                          'Ver esta busca na OLX: abre no seu navegador a mesma página que o robô vai ler, com os filtros que você marcou. Serve para conferir se os anúncios são os que você quer.',
+                          'Prefiro colar o endereço da OLX: para quando você quer um filtro que não existe aqui (cor, câmbio, combustível, bairro…). Você faz a busca no site da OLX, copia o endereço da página e cola aqui; o robô passa a ler aquela página. Valor, ano, km, título e vendedor particular continuam valendo.',
+                        ]
+                      : [
+                          'Ver esta busca na OLX: abre a página que você colou, para conferir.',
+                          'Voltar a montar pelos campos: troca o endereço colado pelos campos de categoria, marca, estado e município. A busca recomeça do zero nesses campos.',
+                        ]
+                  }
+                />
                 {urls.length > 1 && <span>Ver na OLX:</span>}
                 {urls.slice(0, 10).map((u) => (
                   <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
@@ -711,7 +1009,6 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
 
 function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c: Config) => Config) => void; salvarAgora: (c: Config) => void }) {
   const exemplo = { titulo: 'Toyota Hilux CD SRX 4X4 2024', cidade: 'Joinville', preco: 275900 };
-  const desconhecidas = [...new Set(cfg.mensagensPadrao.flatMap(variaveisDesconhecidas))];
   const r = cfg.ritmo;
   const setR = (p: Partial<Config['ritmo']>) => mexer((c) => ({ ...c, ritmo: { ...c.ritmo, ...p } }));
 
@@ -725,16 +1022,23 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
   return (
     <section className="space-y-6">
       <div className="space-y-3 rounded-lg border border-border p-4">
-        <h2 className="font-medium">Mensagem padrão</h2>
+        <h2 className="flex items-center gap-1 font-medium">
+          Mensagem padrão
+          <Explica
+            partes={[
+              'É a primeira mensagem que o robô manda para o vendedor, em toda busca que não tiver mensagem própria.',
+              'Escreva o mesmo recado de jeitos diferentes, uma variação em cada caixa. A cada envio o robô sorteia uma delas. Assim as mensagens não saem todas iguais, e mensagem igual repetida em massa é justamente o que a OLX trata como spam. Quanto mais variações, melhor; o limite é 10.',
+            ]}
+          />
+        </h2>
         <p className={texto}>
-          Uma por linha; cada envio sorteia uma. Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar dados do anúncio e [Olá|Oi|Bom dia] para variar palavras. Mensagem curta e
-          sem link responde mais e chama menos atenção.
+          Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. Mensagem curta e sem link responde
+          mais e chama menos atenção.
         </p>
-        <textarea className={area} rows={4} value={cfg.mensagensPadrao.join('\n')} onChange={(e) => mexer((c) => ({ ...c, mensagensPadrao: e.target.value.split('\n') }))} />
-        {desconhecidas.length > 0 && <p className="text-sm text-amber-300">Variável que não existe: {desconhecidas.map((v) => `{${v}}`).join(', ')}. Ela iria como está para o anunciante.</p>}
+        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
         <div className="rounded-md bg-muted/40 p-3 text-sm">
-          <div className="mb-1 text-xs text-muted-foreground">Prévia (um sorteio)</div>
-          {linhas(cfg.mensagensPadrao.join('\n')).slice(0, 3).map((m, i) => <p key={i} className="mb-1">“{renderizar(m, exemplo)}”</p>)}
+          <div className="mb-1 text-xs text-muted-foreground">Prévia, com um anúncio de exemplo (as palavras entre colchetes mudam a cada envio)</div>
+          {cfg.mensagensPadrao.filter((t) => t.trim()).slice(0, 3).map((m, i) => <p key={i} className="mb-1">“{renderizar(m, exemplo)}”</p>)}
         </div>
       </div>
 
