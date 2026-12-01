@@ -952,7 +952,7 @@ function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosB
           m.categoria === 'todas'
             ? m.termo.trim()
               ? 'O que você digitaria na busca da OLX.'
-              : 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.'
+              : 'Em todas as categorias, escreva o produto (ex.: celular, computador…): sem isso a busca traz de tudo.'
             : m.categoria === 'imoveis'
               ? 'Ex.: frente mar, piscina, nome do bairro.'
               : carros && m.marcas.length > 1
