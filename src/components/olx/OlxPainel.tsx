@@ -164,7 +164,7 @@ function FaixaLivre({ titulo, qualquer, caixa, vazio, limpar, children }: { titu
   const livre = vazio && !aberta;
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <span className="text-xs font-medium text-muted-foreground">{titulo}</span>
         <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
           <input
@@ -1043,7 +1043,7 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               </div>
             )}
 
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Rotulo texto="Valor de (R$)"><Numero valor={b.regras.precoMin} onChange={(n) => regra(i, { precoMin: n })} /></Rotulo>
               <Rotulo texto="Valor até (R$)"><Numero valor={b.regras.precoMax} onChange={(n) => regra(i, { precoMax: n })} /></Rotulo>
               {veiculo && (
@@ -1061,7 +1061,12 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
                   </FaixaLivre>
                 </>
               )}
-              <Rotulo texto="Publicado há até (dias)"><Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} /></Rotulo>
+              <FaixaLivre titulo="Publicado há até" qualquer="Qualquer data" vazio={b.regras.idadeMaxDias == null} limpar={() => regra(i, { idadeMaxDias: null })}>
+                <div className="relative">
+                  <Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} min={1} max={365} placeholder="ex.: 7" aria-label="Publicado há até quantos dias" />
+                  <span className="pointer-events-none absolute right-7 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">dias</span>
+                </div>
+              </FaixaLivre>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Rotulo
