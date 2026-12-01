@@ -16,6 +16,15 @@ export type Tarefa =
 
 const MIN = 60_000;
 
+/** Busca lida há menos que isso não é refeita pelo "Buscar agora": a extensão pode estar no meio dela. */
+export const BUSCAR_AGORA_MIN_MS = 2 * MIN;
+
+/** "Buscar agora": tira a última leitura das buscas ativas, e a próxima conversa da extensão já busca. */
+export function buscasParaAgora(cfg: Config, ultimaBuscaEm: Record<string, number>, agora: number): { ultimaBuscaEm: Record<string, number>; liberadas: string[] } {
+  const liberadas = cfg.buscas.filter((b) => b.ativa && agora - (ultimaBuscaEm[b.id] ?? 0) >= BUSCAR_AGORA_MIN_MS).map((b) => b.id);
+  return { ultimaBuscaEm: Object.fromEntries(Object.entries(ultimaBuscaEm).filter(([b]) => !liberadas.includes(b))), liberadas };
+}
+
 function paginaN(url: string, n: number): string {
   if (n === 1) return url;
   const u = new URL(url);
@@ -30,10 +39,12 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
   const fora = foraDoExpediente(agora, cfg.ritmo);
   if (fora) return { tipo: 'nada', motivo: fora, proximaEmSeg: 600 };
 
-  // 1) Envio (ou ensaio, no modo simulado): o que mais importa, e o que mais é limitado pelo ritmo.
+  // 1) Envio: o que mais importa, e o que mais é limitado pelo ritmo. No ensaio o robô só mapeia: busca e filtra, e
+  // os anúncios aprovados ficam na fila, prontos, sem ninguém abrir o chat, até o cliente ligar o envio no painel.
   const fila = leads.filter((l) => l.status === 'fila').sort((a, b) => a.encontradoEm - b.encontradoEm);
   let motivoSemEnvio: string | null = null;
-  if (fila.length > 0) {
+  if (fila.length > 0 && cfg.modoSimulado) motivoSemEnvio = `ensaio: ${fila.length} ${fila.length === 1 ? 'anúncio pronto' : 'anúncios prontos'} para enviar`;
+  else if (fila.length > 0) {
     const d = podeEnviar(agora, cfg.ritmo, estado.envios, estado.proximoEnvioApos);
     if (d.ok) {
       const lead = fila[0];
@@ -47,8 +58,9 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
           chatUrl: `https://chat.olx.com.br/?list-id=${lead.id}`,
           anuncioUrl: lead.url,
           // {cidade} é só a cidade: o card traz "Joinville, Centro" e o bairro na mensagem soa robótico.
-          texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco }, sorteio),
-          simular: cfg.modoSimulado,
+          texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco, agora }, sorteio),
+          // A extensão ainda sabe só digitar sem enviar (o ensaio antigo); o servidor não pede mais isso.
+          simular: false,
           exigirParticular: busca?.regras.apenasParticular === true,
         };
       }

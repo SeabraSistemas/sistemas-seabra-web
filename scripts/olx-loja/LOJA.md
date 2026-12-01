@@ -17,12 +17,17 @@ Tudo o que a loja pede já está pronto nesta pasta:
 ## Antes de enviar: a regra de spam da loja
 
 A política da loja (seção "Spam and Abuse") diz que não aceita extensão que mande mensagem em nome do usuário **sem
-dar a ele como confirmar o conteúdo e os destinatários**. Hoje o conteúdo é do cliente (ele escreve a mensagem),
-mas os destinatários não: o robô monta a fila e manda sozinho. Isso é motivo provável de recusa.
+dar a ele como confirmar o conteúdo e os destinatários**. O conteúdo é do cliente (ele escreve a mensagem).
 
-O ajuste que resolve: uma opção **"Aprovar antes de enviar"** no painel. O robô acha os anúncios e deixa na lista
-"Para aprovar"; o cliente marca os que quer (ou "Aprovar todos") e só esses entram na fila de envio. Com isso, a
-descrição da loja ganha a frase "Você aprova a lista de anúncios antes de qualquer envio."
+Os destinatários (decidido com o produtor em 01/12/2026): o cliente começa no **Ensaio**, que só mapeia. O painel mostra
+a lista de anúncios que receberiam a mensagem, sem enviar nada; o cliente confere e descarta o que não quiser. Só ao
+clicar em **Enviar** (com um aviso que diz quantos anúncios vão receber) o robô começa, e daí em diante manda também
+para os anúncios novos que passam nas regras que o próprio cliente definiu. O produtor preferiu esses dois modos a
+aprovar anúncio por anúncio.
+
+Risco que fica: os anúncios novos, achados depois de ligar o envio, recebem a mensagem sem confirmação um a um. Se a
+loja recusar por isso, o ajuste é a opção **"Aprovar antes de enviar"**: os anúncios novos ficam em "Para aprovar" e o
+cliente marca os que quer (ou "Aprovar todos").
 
 ## Passo a passo (feito pelo dono da conta)
 
@@ -31,7 +36,7 @@ descrição da loja ganha a frase "Você aprova a lista de anúncios antes de qu
    valor na hora) e confirmar o e-mail de contato.
    - O painel pergunta se a conta é de comerciante (trader). Como o serviço é vendido, a resposta é sim; a loja
      passa a mostrar os dados de contato da empresa na página da extensão.
-2. **Itens → Novo item** → enviar o zip `prospeccao-seabra-loja-0.3.0.zip`.
+2. **Itens → Novo item** → enviar o zip `prospeccao-seabra-loja-0.3.1.zip`.
 3. **Página na loja (Store listing)**: os textos da seção abaixo.
 4. **Privacidade (Privacy practices)**: os textos da seção abaixo.
 5. **Distribuição**: Visibilidade **Não listado**; Regiões: **Brasil**; Gratuito.
@@ -57,7 +62,7 @@ Como funciona
 • No painel (sistemaseabra.com.br/olx) você diz o que buscar: categoria, marca, modelo, cidade, preço, ano e quilometragem.
 • Você escreve a mensagem, com variações, e escolhe os dias, o horário e o limite de mensagens por dia.
 • A extensão trabalha neste Chrome, na conta da OLX que você já abriu. Ela abre uma janela própria, sem tomar a sua tela, com uma faixa avisando que é o robô e um botão Parar.
-• Antes de mandar de verdade, dá para rodar no modo Ensaio: ela digita a mensagem e não envia.
+• Tudo começa no modo Ensaio, que não envia nada: o painel mostra a lista dos anúncios que receberiam a mensagem. Você confere, tira o que não quiser e só então clica em Enviar.
 • O painel mostra cada anúncio encontrado, o que foi enviado e quem respondeu, com aviso no Chrome e, se você quiser, no Telegram.
 
 O que ela não faz

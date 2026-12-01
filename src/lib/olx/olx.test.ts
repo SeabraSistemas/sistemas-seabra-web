@@ -9,13 +9,13 @@ import { avisoRelato } from '@/lib/olx/telegram';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
-import { buscasComRegrasNovas, esquecerIgnorados, expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
+import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
-import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
+import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
-import { proximaTarefa } from '@/lib/olx/tarefa';
+import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa } from '@/lib/olx/tarefa';
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
 const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
@@ -198,10 +198,18 @@ test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', ()
   assert.deepEqual(proximaTarefa({ ...cfg, pausado: true }, [fila], est, AGORA).tipo, 'nada');
   assert.equal(proximaTarefa(cfg, [fila], { ...est, pausadoAte: AGORA + 1 }, AGORA).tipo, 'nada');
 
-  const t = proximaTarefa(cfg, [fila], est, AGORA, () => 0);
+  // ensaio só mapeia: com anúncio pronto e ritmo livre, o robô não abre chat nenhum (cai para a busca vencida)
+  assert.equal(cfg.modoSimulado, true);
+  const mapa = proximaTarefa(cfg, [fila], est, AGORA, () => 0);
+  assert.equal(mapa.tipo, 'buscar', 'no ensaio não há tarefa de envio');
+  const quieto = proximaTarefa(cfg, [fila], { ...est, ultimaBuscaEm: { b1: AGORA } }, AGORA);
+  assert.equal(quieto.tipo, 'nada');
+  if (quieto.tipo === 'nada') assert.match(quieto.motivo, /ensaio: 1 anúncio pronto/);
+
+  const t = proximaTarefa({ ...cfg, modoSimulado: false }, [fila], est, AGORA, () => 0);
   assert.equal(t.tipo, 'enviar');
   if (t.tipo === 'enviar') {
-    assert.equal(t.simular, true, 'modo simulado vira ensaio');
+    assert.equal(t.simular, false, 'envio ligado: a extensão aperta enviar');
     assert.equal(t.chatUrl, 'https://chat.olx.com.br/?list-id=111111');
     assert.match(t.texto, /Olá/);
     assert.ok(!t.texto.includes('['), 'variações já sorteadas');
@@ -246,6 +254,11 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.deepEqual(r, { novos: 3, aFila: 1 });
   assert.equal((await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000')], AGORA)).novos, 0, 'não repete anúncio');
   assert.equal((await a.lerEstadoRobo(C)).ultimaBuscaEm.b1, AGORA);
+  // placar da rodada: as duas páginas vieram juntas (mesma rodada) e somam
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1 });
+  // rodada seguinte (mais de 5 min depois) recomeça o placar; card sem título não entra
+  await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), { url: 'https://sc.olx.com.br/x', texto: '' }], AGORA + 60 * 60_000);
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0 });
   assert.deepEqual(await a.lerLeads('c_outro'), [], 'o funil é de cada cliente');
   assert.equal((await ap.aplicarBusca('c_outro', 'b1', [card('1000009', '1')], AGORA)).novos, 0, 'busca de outro cliente não existe para este');
 
@@ -255,6 +268,13 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.equal(l.real, false);
   assert.equal((await a.lerEstadoRobo(C)).envios.length, 0, 'ensaio não conta no teto de envios reais');
   assert.ok((await a.lerEstadoRobo(C)).proximoEnvioApos > AGORA, 'mas respeita o intervalo');
+
+  // regras trocadas no minuto do envio: o lead virou ignorado, mas a mensagem saiu e fica registrada (não manda de novo)
+  await ap.aplicarEnvio(C, { leadId: '1000002', ok: false, simulado: false, motivo: 'x' }, AGORA, () => 0);
+  assert.equal((await a.lerLeads(C)).find((x) => x.id === '1000002')!.status, 'ignorado', 'falha não mexe no ignorado');
+  await ap.aplicarEnvio(C, { leadId: '1000002', ok: true, simulado: false, texto: 'msg' }, AGORA, () => 0);
+  const saiu = (await a.lerLeads(C)).find((x) => x.id === '1000002')!;
+  assert.deepEqual([saiu.status, saiu.real], ['enviado', true]);
 
   await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, real: true, mensagem: MSG } : x)), resultado: null }));
   const m = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: `Super Auto\n09:40\nPode vir ver sim\nVocê\n09:12\n${MSG}` }], AGORA + 3_600_000);
@@ -736,16 +756,34 @@ test('ponte: o painel conecta a extensão de um cliente sem outra extensão trab
   assert.deepEqual(decidirPonte({ papel: 'admin', extTokenHash: null }, { extensaoVistaEm: null }, agora), { conectar: false, motivo: 'admin' });
 });
 
-test('regras da busca mudaram: os ignorados dela são esquecidos para a próxima leitura reavaliar com o card inteiro', () => {
-  const base = normalizarConfig({ buscas: [{ id: 'b1', nome: 'Vara', url: 'https://www.olx.com.br/estado-sc?q=vara', regras: { palavrasObrigatorias: ['Vara', 'Vara de pesca'] } }, { id: 'b2', nome: 'Outra', url: 'https://www.olx.com.br/estado-sc?q=molinete' }] });
-  const nova = normalizarConfig({ ...base, buscas: base.buscas.map((b) => (b.id === 'b1' ? { ...b, regras: { ...b.regras, palavrasObrigatorias: ['Vara'] } } : b)) });
+test('regras da busca mudaram: ignorados são relidos, prontos que não passam viram ignorados, enviados não mudam', () => {
+  const base = normalizarConfig({ buscas: [{ id: 'b1', nome: 'Vara', url: 'https://www.olx.com.br/estado-sc?q=vara', regras: { palavrasObrigatorias: ['Vara'] } }, { id: 'b2', nome: 'Outra', url: 'https://www.olx.com.br/estado-sc?q=molinete' }] });
+  const nova = normalizarConfig({ ...base, buscas: base.buscas.map((b) => (b.id === 'b1' ? { ...b, regras: { ...b.regras, palavrasObrigatorias: ['Vara de pesca'], idadeMaxDias: 30 } } : b)) });
   assert.deepEqual(buscasComRegrasNovas(base, nova), ['b1']);
   assert.deepEqual(buscasComRegrasNovas(base, normalizarConfig(JSON.parse(JSON.stringify(base)))), []);
-  const lead = (id: string, buscaId: string, status: Lead['status'], enviadoEm: number | null = null): Lead => ({ id, url: `https://sc.olx.com.br/x-${id}`, titulo: 't', preco: 70, cidade: 'Florianópolis', buscaId, status, motivo: null, encontradoEm: 1, enviadoEm, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
-  const leads = [lead('1', 'b1', 'ignorado'), lead('2', 'b1', 'fila'), lead('3', 'b2', 'ignorado'), lead('4', 'b1', 'enviado', 5)];
-  const r = esquecerIgnorados(leads, ['b1']);
-  assert.equal(r.esquecidos, 1);
-  assert.deepEqual(r.leads.map((l) => l.id), ['2', '3', '4']);
+  const lead = (id: string, buscaId: string, status: Lead['status'], titulo: string, extra: Partial<Lead> = {}): Lead => ({ id, url: `https://sc.olx.com.br/x-${id}`, titulo, preco: 70, cidade: 'Florianópolis', buscaId, status, motivo: null, encontradoEm: 1, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false, ...extra });
+  const leads = [
+    lead('1', 'b1', 'ignorado', 'Kit de pesca'),
+    lead('2', 'b1', 'fila', 'Vara de pesca telescópica'),
+    lead('3', 'b1', 'fila', 'Vara para Molinete Voxxi'),
+    lead('4', 'b1', 'enviado', 'Vara para carretilha', { enviadoEm: 5, mensagem: 'Oi', motivo: 'ensaio: não apertei enviar' }),
+    lead('5', 'b1', 'enviado', 'Vara para molinete', { enviadoEm: 5, real: true }),
+    lead('6', 'b2', 'ignorado', 'Molinete'),
+    lead('7', 'b1', 'enviado', 'Vara de pesca 2,10 m', { enviadoEm: 5, mensagem: 'Oi', motivo: 'ensaio: não apertei enviar' }),
+  ];
+  const r = reavaliarComRegrasNovas(leads, nova.buscas.filter((b) => b.id === 'b1'), Date.UTC(2026, 11, 1));
+  assert.equal(r.esquecidos, 1, 'só o ignorado da busca mudada é esquecido');
+  assert.equal(r.barrados, 2);
+  const por = new Map(r.leads.map((l) => [l.id, l]));
+  assert.deepEqual([...por.keys()], ['2', '3', '4', '5', '6', '7']);
+  assert.equal(por.get('2')?.status, 'fila', 'passa no título; a idade (que o lead não guarda) não barra aqui');
+  assert.equal(por.get('3')?.status, 'ignorado');
+  assert.equal(por.get('3')?.motivo, 'falta "Vara de pesca" no título');
+  assert.equal(por.get('4')?.status, 'ignorado', 'ensaio antigo que não passa');
+  assert.equal(por.get('4')?.enviadoEm, null);
+  assert.equal(por.get('5')?.status, 'enviado', 'mensagem real nunca é mexida');
+  assert.equal(por.get('6')?.status, 'ignorado', 'outra busca fica como está');
+  assert.deepEqual({ s: por.get('7')?.status, e: por.get('7')?.enviadoEm, m: por.get('7')?.mensagem }, { s: 'fila', e: null, m: null }, 'ensaio antigo que passa volta a ser pronto');
 });
 
 test('card de produto com a data "18 de nov, 10:53" (lido na busca de vara de pesca em 01/12/2026)', () => {
@@ -759,4 +797,34 @@ test('card de produto com a data "18 de nov, 10:53" (lido na busca de vara de pe
   const kit = parseCard('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/kit-de-pesca-infantil-1491358316', 'Kit de pesca infantil\nEntrega Fácil\n\nsbrivarolla\n5.0\n\nR$ 80\nem até 1x de R$ 80,00 sem juros\n\nFlorianópolis, Ingleses\n\n12 de nov, 11:44\n\nSlide 1\nAdicionar aos favoritos', agora);
   assert.equal(kit?.publicadoEm, Date.UTC(2026, 10, 12, 14, 44));
   assert.equal(kit?.cidade, 'Florianópolis, Ingleses');
+});
+
+test('saudação segue a hora de Brasília e a prévia de cada anúncio não muda entre atualizações', () => {
+  const manha = Date.UTC(2026, 11, 1, 13, 0); // 10h em Brasília
+  const tarde = Date.UTC(2026, 11, 1, 17, 19); // 14h19
+  assert.equal(ajustarSaudacao('Bom dia, tudo bem?', manha), 'Bom dia, tudo bem?');
+  assert.equal(ajustarSaudacao('Bom dia, tudo bem?', tarde), 'Boa tarde, tudo bem?');
+  assert.equal(ajustarSaudacao('BOM DIA!', tarde), 'BOA TARDE!');
+  assert.equal(ajustarSaudacao('oi, boa noite', manha), 'oi, bom dia');
+  assert.equal(ajustarSaudacao('Olá, tudo bem?', tarde), 'Olá, tudo bem?', 'sem saudação de horário, nada muda');
+  assert.equal(renderizar('[Bom dia], tudo bem? Melhora o preço?', { titulo: 'Vara', cidade: 'Florianópolis', preco: 70, agora: tarde }), 'Boa tarde, tudo bem? Melhora o preço?');
+  assert.equal(renderizar('[Bom dia], tudo bem?', { titulo: 'Vara', cidade: 'Florianópolis', preco: 70 }), 'Bom dia, tudo bem?', 'sem o instante, fica como foi escrito');
+
+  const a = sorteioFixo('1554048679');
+  const b = sorteioFixo('1554048679');
+  const sa = [a(), a(), a()];
+  assert.deepEqual(sa, [b(), b(), b()]);
+  assert.ok(sa.every((x) => x >= 0 && x < 1));
+  assert.notDeepEqual(sa, [sorteioFixo('1491358316')(), 0, 0]);
+});
+
+test('buscar agora: só as buscas ligadas, e não a que acabou de ser lida', () => {
+  const cfg = normalizarConfig({ buscas: [{ id: 'b1', nome: 'A', url: 'https://www.olx.com.br/estado-sc?q=a' }, { id: 'b2', nome: 'B', url: 'https://www.olx.com.br/estado-sc?q=b' }, { id: 'b3', nome: 'C', url: 'https://www.olx.com.br/estado-sc?q=c', ativa: false }] });
+  const agora = Date.UTC(2026, 11, 1, 17, 0);
+  const r = buscasParaAgora(cfg, { b1: agora - 30 * 60_000, b2: agora - BUSCAR_AGORA_MIN_MS + 1, b3: agora - 60 * 60_000 }, agora);
+  assert.deepEqual(r.liberadas, ['b1']);
+  assert.deepEqual(r.ultimaBuscaEm, { b2: agora - BUSCAR_AGORA_MIN_MS + 1, b3: agora - 60 * 60_000 });
+  const t = proximaTarefa(cfg, [], { ...estadoRoboVazio(), ultimaBuscaEm: r.ultimaBuscaEm }, agora);
+  assert.equal(t.tipo, 'buscar');
+  if (t.tipo === 'buscar') assert.equal(t.buscaId, 'b1', 'a liberada é lida na próxima conversa da extensão');
 });

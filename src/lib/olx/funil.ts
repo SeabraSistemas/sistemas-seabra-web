@@ -1,4 +1,5 @@
-import type { Config, Lead } from '@/lib/olx/tipos';
+import { aplicarRegras } from '@/lib/olx/filtro';
+import type { Anuncio, Busca, Config, Lead } from '@/lib/olx/tipos';
 
 const DIA = 86_400_000;
 
@@ -73,12 +74,36 @@ export function buscasComRegrasNovas(antes: Config, depois: Config): string[] {
 }
 
 /**
- * Esquece os anúncios ignorados (nunca enviados) dessas buscas. A próxima leitura da busca acha os mesmos anúncios de
- * novo e aplica as exigências novas com o card inteiro (patrocinado, vendedor, data de publicação), que o lead não
- * guarda. Assim afrouxar uma regra recupera o que ela tinha barrado, e apertar não deixa passar nada sem conferir.
+ * As exigências dessas buscas mudaram: o que ainda não recebeu mensagem de verdade é conferido de novo.
+ *
+ * - Ignorados são esquecidos. A próxima leitura da busca acha os mesmos anúncios e aplica as exigências novas com o
+ *   card inteiro (patrocinado, vendedor, data de publicação), que o lead não guarda. Assim afrouxar uma regra recupera
+ *   o que ela tinha barrado.
+ * - Os prontos para enviar (e os do ensaio antigo, que só digitava) ficam e são conferidos com o que o lead guarda:
+ *   título, preço e cidade. Quem não passa vira ignorado com o motivo; quem passa fica pronto. Não são apagados porque
+ *   um deles pode estar sendo enviado neste minuto, e o resultado precisa achar o lead para não mandar de novo depois.
+ *   Vendedor profissional ainda é barrado na hora do envio; a idade do anúncio só a próxima releitura confere.
  */
-export function esquecerIgnorados(leads: Lead[], buscaIds: string[]): { leads: Lead[]; esquecidos: number } {
-  const alvo = new Set(buscaIds);
-  const ficam = leads.filter((l) => !(l.status === 'ignorado' && l.enviadoEm == null && alvo.has(l.buscaId)));
-  return { leads: ficam, esquecidos: leads.length - ficam.length };
+export function reavaliarComRegrasNovas(leads: Lead[], buscas: Busca[], agora: number): { leads: Lead[]; esquecidos: number; barrados: number } {
+  const regras = new Map(buscas.map((b) => [b.id, b.regras]));
+  let barrados = 0;
+  const ficam: Lead[] = [];
+  for (const l of leads) {
+    const r = regras.get(l.buscaId);
+    if (!r || l.real) {
+      ficam.push(l);
+      continue;
+    }
+    if (l.status === 'ignorado' && l.enviadoEm == null) continue;
+    const pronto = l.status === 'fila' || l.status === 'enviado';
+    if (!pronto) {
+      ficam.push(l);
+      continue;
+    }
+    const guardado: Anuncio = { id: l.id, url: l.url, titulo: l.titulo, preco: l.preco, km: null, ano: null, cidade: l.cidade, patrocinado: false, publicadoEm: null, vendedor: null };
+    const v = aplicarRegras(guardado, { ...r, idadeMaxDias: null }, agora);
+    if (!v.ok) barrados++;
+    ficam.push(v.ok ? (l.status === 'fila' ? l : { ...l, status: 'fila', enviadoEm: null, mensagem: null, motivo: null }) : { ...l, status: 'ignorado', motivo: v.motivo, enviadoEm: null, mensagem: null });
+  }
+  return { leads: ficam, esquecidos: leads.length - ficam.length, barrados };
 }

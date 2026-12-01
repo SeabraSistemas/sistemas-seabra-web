@@ -6,7 +6,7 @@ import { parseCard } from '@/lib/olx/leitura';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import type { LeadAviso } from '@/lib/olx/telegram';
-import type { Lead } from '@/lib/olx/tipos';
+import type { Lead, LeituraBusca } from '@/lib/olx/tipos';
 
 /** Aplica no funil e no estado de UM cliente o que a extensão dele trouxe de volta de uma tarefa. */
 
@@ -17,6 +17,21 @@ export async function registrarPresenca(clienteId: string, versao: string | null
 /** Intervalo entre duas páginas da mesma busca acima do qual começou outra rodada (as páginas vêm a segundos). */
 const NOVA_RODADA_MS = 5 * 60_000;
 
+/** Soma uma página ao placar da rodada (sem `antes`, a página abre uma rodada nova). */
+export function somarLeitura(antes: LeituraBusca | undefined, pagina: Omit<LeituraBusca, 'em' | 'porPagina'>, agora: number): LeituraBusca {
+  const b = antes ?? { em: agora, porPagina: [], lidos: 0, ilegiveis: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 };
+  return {
+    em: agora,
+    porPagina: [...b.porPagina, pagina.lidos].slice(-24),
+    lidos: b.lidos + pagina.lidos,
+    ilegiveis: b.ilegiveis + pagina.ilegiveis,
+    foraDoLugar: b.foraDoLugar + pagina.foraDoLugar,
+    jaConhecidos: b.jaConhecidos + pagina.jaConhecidos,
+    novos: b.novos + pagina.novos,
+    prontos: b.prontos + pagina.prontos,
+  };
+}
+
 /**
  * Cards lidos de UMA página de busca → leads novos (fila ou ignorado). `pagina` é o endereço lido (extensão
  * 0.2.2+): com ele, card de outra cidade que a OLX pôs para completar a página nem entra — fica livre para
@@ -26,18 +41,30 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
   const cfg = await lerConfig(clienteId);
   const busca = cfg.buscas.find((b) => b.id === buscaId);
   if (!busca) return { novos: 0, aFila: 0 };
-  const anuncios = cards.slice(0, 200).map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
+  const lidos = cards.slice(0, 200);
+  const anuncios = lidos.map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
   const doLugar = cidadesDaPagina(busca.montada, pagina);
   const regras = doLugar ? { ...busca.regras, cidades: [] } : busca.regras;
+  let jaConhecidos = 0;
+  let foraDoLugar = 0;
   const r = await atualizarLeads(
     clienteId,
     (leads) => {
+      // a função pode rodar de novo (gravação condicional): a contagem recomeça junto
+      jaConhecidos = 0;
+      foraDoLugar = 0;
       const ids = new Set(leads.map((l) => l.id));
       const extra: Lead[] = [];
       let aFila = 0;
       for (const a of anuncios) {
-        if (ids.has(a.id)) continue;
-        if (doLugar && !cidadeConfere(a.cidade, doLugar)) continue;
+        if (ids.has(a.id)) {
+          jaConhecidos++;
+          continue;
+        }
+        if (doLugar && !cidadeConfere(a.cidade, doLugar)) {
+          foraDoLugar++;
+          continue;
+        }
         ids.add(a.id);
         const v = aplicarRegras(a, regras, agora);
         if (v.ok) aFila++;
@@ -47,8 +74,10 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
     },
     agora,
   );
+  const desta: Omit<LeituraBusca, 'em' | 'porPagina'> = { lidos: anuncios.length, ilegiveis: lidos.length - anuncios.length, foraDoLugar, jaConhecidos, novos: r.novos, prontos: r.aFila };
   await atualizarEstado(clienteId, (e) => ({
     ...e,
+    leituras: { ...e.leituras, [buscaId]: somarLeitura(agora - (e.ultimaBuscaEm[buscaId] ?? 0) > NOVA_RODADA_MS ? undefined : e.leituras[buscaId], desta, agora) },
     ultimaBuscaEm: { ...e.ultimaBuscaEm, [buscaId]: agora },
     // conta rodadas, não páginas: o rodízio de lugares (tarefa.ts) anda uma vez por rodada
     giroBusca: { ...e.giroBusca, [buscaId]: (e.giroBusca?.[buscaId] ?? 0) + (agora - (e.ultimaBuscaEm[buscaId] ?? 0) > NOVA_RODADA_MS ? 1 : 0) },
@@ -77,7 +106,10 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
     clienteId,
     (leads) => ({
       leads: leads.map((l) => {
-        if (l.id !== r.leadId || l.status !== 'fila') return l;
+        // Mensagem que saiu de verdade fica registrada mesmo se o lead virou ignorado no meio do envio (regras
+        // trocadas naquele minuto): senão ele voltaria para a fila numa releitura e o vendedor receberia duas vezes.
+        const saiu = r.ok && !r.simulado && l.status === 'ignorado';
+        if (l.id !== r.leadId || (l.status !== 'fila' && !saiu)) return l;
         if (r.ok) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: r.texto ?? null, real: !r.simulado, tentativas: l.tentativas + 1, motivo: r.simulado ? 'ensaio: não apertei enviar' : null };
         const falhas = l.tentativas + 1;
         const status = r.definitivo ? ('descartado' as const) : falhas >= 2 ? ('erro' as const) : ('fila' as const);
