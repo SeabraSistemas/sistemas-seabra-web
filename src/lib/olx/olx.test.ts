@@ -187,6 +187,17 @@ test('resposta: reconhece a fala da outra pessoa pelo formato autor/horário/tex
   assert.equal(detectarResposta('', MSG), false);
   assert.equal(detectarResposta('Você\n09:12\nOlá\nEnviada\nHoje, 29 de novembro de 2026', MSG), false, 'status e cabeçalho de dia não são resposta');
   assert.equal(detectarResposta('Super Auto\n09:40\nBom dia! Está sim.', MSG), true);
+
+  // Conversa com histórico (01/12/2026): o robô mandou de novo para o anúncio do teste de 30/11. A resposta antiga
+  // fica ABAIXO da mensagem nova no texto e não conta; só a fala da outra pessoa acima dela é resposta.
+  const NOVA = 'Oi, tudo bem? Melhora o preço?';
+  const antiga = `Felipe Leal\nFelipe Leal\n14:53\nSim, ainda está disponível.\n${NOSSA}\n${CARTAO}`;
+  const reenvio = `${TOPO}\nHoje\nVocê\n15:58\n${NOVA}\nEnviada\n30 de novembro de 2026\n${antiga}`;
+  assert.equal(detectarResposta(reenvio, NOVA), false, 'resposta antiga, de antes da mensagem do robô, não é resposta');
+  assert.equal(detectarResposta(`${TOPO}\nFelipe Leal\n16:10\nFaço por 420.\n${reenvio.slice(TOPO.length + 1)}`, NOVA), true, 'resposta nova, acima da mensagem do robô');
+  // o cliente escreveu à mão depois do robô: a resposta entre as duas ainda conta
+  const manual = `${TOPO}\nVocê\n16:20\nPosso buscar amanhã?\nFelipe Leal\n16:10\nFaço por 420.\nVocê\n15:58\n${NOVA}\n${antiga}`;
+  assert.equal(detectarResposta(manual, NOVA), true);
 });
 
 test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', () => {

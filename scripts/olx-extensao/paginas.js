@@ -51,7 +51,17 @@ async function olxLerBusca() {
   // região da sua busca" (visto em 30/11/2026). Só vale o que vem antes dele.
   const marca = [...document.querySelectorAll('h2, h3')].find((e) => /^Expandimos a regi[aã]o/i.test((e.textContent || '').trim()));
   const antes = (a) => !marca || Boolean(marca.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_PRECEDING);
-  const cards = [...document.querySelectorAll('a[data-testid="adcard-link"]')].filter(antes).map((a) => ({ url: a.href, texto: (a.closest('section') || a.parentElement.parentElement || a).innerText }));
+  const links = [...document.querySelectorAll('a[data-testid="adcard-link"]')].filter(antes);
+  const caixa = (a) => a.closest('section') || a.parentElement.parentElement || a;
+  // A OLX põe "content-visibility: auto" em cada card: longe da tela o card não é desenhado e o innerText vem vazio
+  // (visto em 01/12/2026: 16 de 22 cards sem texto numa janela estreita). Mandar desenhar só muda o estilo do card
+  // nesta página; o texto lido é o mesmo que aparece ao rolar até ele.
+  for (const a of links) {
+    for (let p = caixa(a), k = 0; p && k < 4; p = p.parentElement, k++) {
+      if (getComputedStyle(p).contentVisibility === 'auto') p.style.contentVisibility = 'visible';
+    }
+  }
+  const cards = links.map((a) => ({ url: a.href, texto: caixa(a).innerText }));
   return { cards, deslogado, expandiu: Boolean(marca) };
 }
 

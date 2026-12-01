@@ -12,8 +12,13 @@
  * cujo autor (a linha anterior) não é "Você" e que tem texto de mensagem logo depois. O cartão do vendedor
  * ("5 anos na OLX", "Comprar"…) e os status ("Enviada", "Lida") não têm esse formato e nunca contam.
  *
- * Limite conhecido: validado com uma única conversa de texto simples. Resposta só com foto, áudio ou
- * vídeo pode vir sem texto e não ser reconhecida.
+ * Só vale o que a outra pessoa escreveu DEPOIS da mensagem do robô (no texto, acima dela). A conversa pode ter
+ * histórico: em 01/12/2026 o robô mandou para um anúncio que já tinha conversa de 30/11, e a resposta antiga
+ * fez o lead virar "respondeu" um minuto depois do envio. A mensagem do robô é achada pelo texto (a ocorrência
+ * mais nova); sem ela, vale a mensagem mais nova de "Você"; sem nenhuma, qualquer fala da outra pessoa.
+ *
+ * Limite conhecido: validado com conversas de texto simples. Resposta só com foto, áudio ou vídeo pode vir sem
+ * texto e não ser reconhecida.
  */
 const normaliza = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -21,13 +26,30 @@ const HORA = /^\d{1,2}:\d{2}$/;
 /** Linhas que podem vir antes de um horário sem ser o nome de quem falou. */
 const NAO_AUTOR = [/^(hoje|ontem)(,|$)/, /^\d{1,2} de [a-z]+ de \d{4}$/, /^(enviada|enviado|entregue|lida|lido|visualizada|agora)$/, /^novas mensagens$/];
 
-export function detectarResposta(textoConversa: string, _minhaMensagem?: string | null, _tituloAnuncio?: string): boolean {
+interface Fala {
+  minha: boolean;
+  texto: string;
+}
+
+/** As mensagens da conversa, na ordem do texto (a mais nova primeiro). */
+function falas(textoConversa: string): Fala[] {
   const linhas = textoConversa.split('\n').map((l) => l.trim()).filter(Boolean);
-  return linhas.some((linha, i) => {
-    if (!HORA.test(linha) || i === 0 || i + 1 >= linhas.length) return false;
+  const out: Fala[] = [];
+  linhas.forEach((linha, i) => {
+    if (!HORA.test(linha) || i === 0 || i + 1 >= linhas.length) return;
     const autor = normaliza(linhas[i - 1]);
-    if (!autor || autor === 'voce' || HORA.test(autor) || NAO_AUTOR.some((r) => r.test(autor))) return false;
+    if (!autor || HORA.test(autor) || NAO_AUTOR.some((r) => r.test(autor))) return;
     const mensagem = linhas[i + 1];
-    return !HORA.test(mensagem) && normaliza(mensagem).length > 0;
+    if (HORA.test(mensagem) || normaliza(mensagem).length === 0) return;
+    out.push({ minha: autor === 'voce', texto: normaliza(mensagem) });
   });
+  return out;
+}
+
+export function detectarResposta(textoConversa: string, minhaMensagem?: string | null, _tituloAnuncio?: string): boolean {
+  const lista = falas(textoConversa);
+  const alvo = minhaMensagem ? normaliza(minhaMensagem) : '';
+  let corte = alvo ? lista.findIndex((f) => f.minha && (f.texto === alvo || (alvo.length > 20 && f.texto.startsWith(alvo.slice(0, 40))))) : -1;
+  if (corte < 0) corte = lista.findIndex((f) => f.minha);
+  return lista.slice(0, corte < 0 ? lista.length : corte).some((f) => !f.minha);
 }
