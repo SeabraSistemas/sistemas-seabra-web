@@ -31,11 +31,14 @@ export type Revisao = {
   id: number;
   lactacao_id: number;
   prox_lactacao_id: number;
-  decisao: 'ok' | 'unida';
+  /** 'ok' = está certa; 'unir' = marcada para unir (a união roda depois, em lote); 'unida' = já unida. */
+  decisao: 'ok' | 'unir' | 'unida';
   em: string;
   inicio: string | null;
   fim_antes: string | null;
   prox_inicio: string | null;
+  /** Nome de quem marcou. */
+  por?: string | null;
 };
 
 export type DetalheAnimal = {
@@ -76,7 +79,7 @@ export type Par = {
   /** Crias de transferência de embrião nascidas nesse intervalo (não são parto dela). */
   teEntre: number;
   indicador: Indicador;
-  /** Decisão 'ok' já tomada para este par, se houver. */
+  /** Marcação já feita para este par ('ok' ou 'unir'), se houver. */
   revisao: Revisao | null;
 };
 
@@ -155,7 +158,7 @@ export function montarPares(det: DetalheAnimal): Par[] {
     const teEntre = det.crias.filter((c) => c.te && dentro(c.nascimento)).length;
     const indicador = indicadorDoPar(partosEntre, diasEntreControles);
     const revisao =
-      det.revisoes.find((r) => r.decisao === 'ok' && r.lactacao_id === atual.id && r.prox_lactacao_id === proxima.id) ??
+      det.revisoes.find((r) => r.decisao !== 'unida' && r.lactacao_id === atual.id && r.prox_lactacao_id === proxima.id) ??
       null;
     pares.push({ atual, proxima, ultimoControle, primeiroControle, diasEntreControles, diasFimInicio, partosEntre, teEntre, indicador, revisao });
   }

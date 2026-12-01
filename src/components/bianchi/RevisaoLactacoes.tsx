@@ -22,7 +22,8 @@ type ItemAnimal = {
   status: string;
   categoria: string | null;
   pendentes: number;
-  conferidos: number;
+  certas: number;
+  para_unir: number;
 };
 
 const ORIGEM: Record<string, string> = {
@@ -142,7 +143,14 @@ function Login({ supabase }: { supabase: SupabaseClient }) {
   );
 }
 
-type Filtro = 'pendentes' | 'conferidos' | 'todos';
+type Filtro = 'pendentes' | 'certas' | 'unir' | 'todos';
+
+const FILTROS: { f: Filtro; rotulo: string }[] = [
+  { f: 'pendentes', rotulo: 'A conferir' },
+  { f: 'certas', rotulo: 'Certas' },
+  { f: 'unir', rotulo: 'Para unir' },
+  { f: 'todos', rotulo: 'Todos' },
+];
 
 function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }) {
   const [animais, setAnimais] = useState<ItemAnimal[] | null>(null);
@@ -217,7 +225,8 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
     const q = busca.trim().toLowerCase();
     return (animais ?? []).filter((a) => {
       if (filtro === 'pendentes' && a.pendentes === 0) return false;
-      if (filtro === 'conferidos' && a.conferidos === 0) return false;
+      if (filtro === 'certas' && a.certas === 0) return false;
+      if (filtro === 'unir' && a.para_unir === 0) return false;
       if (!q) return true;
       return a.numero_animal.toLowerCase().includes(q) || (a.nome_animal ?? '').toLowerCase().includes(q);
     });
@@ -226,7 +235,8 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
   const totais = useMemo(
     () => ({
       pendentes: (animais ?? []).reduce((s, a) => s + a.pendentes, 0),
-      conferidos: (animais ?? []).reduce((s, a) => s + a.conferidos, 0),
+      certas: (animais ?? []).reduce((s, a) => s + a.certas, 0),
+      paraUnir: (animais ?? []).reduce((s, a) => s + a.para_unir, 0),
       animaisPendentes: (animais ?? []).filter((a) => a.pendentes > 0).length,
     }),
     [animais],
@@ -256,13 +266,10 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
 
   const marcarOk = (par: Par) =>
     executar(() => supabase.rpc('revisao_lactacao_marcar_ok', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
-  const unir = (par: Par) => {
-    const ok = window.confirm(
-      `Unir a lactação de ${formatarData(par.atual.inicio)} com a de ${formatarData(par.proxima.inicio)}?\n\n` +
-        `A lactação passa a terminar em ${formatarData(par.proxima.fim)} e o total é recalculado. Os controles não mudam. Dá para desfazer depois.`,
-    );
-    if (ok) executar(() => supabase.rpc('revisao_lactacao_unir', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
-  };
+  // Só MARCA para unir: a união de verdade roda depois, em lote, quando a
+  // conferência da fazenda terminar.
+  const unir = (par: Par) =>
+    executar(() => supabase.rpc('revisao_lactacao_marcar_unir', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
   const desfazer = (revisaoId: number) => executar(() => supabase.rpc('revisao_lactacao_desfazer', { p_revisao_id: revisaoId }));
 
   return (
@@ -273,10 +280,22 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
             <h1 className="text-base font-semibold text-ink">Casa Bianchi Ovinos · Revisão de lactações</h1>
             <p className="text-xs text-ink-2">{email}</p>
           </div>
-          <div className="flex gap-4 text-sm">
-            <span><strong>{totais.pendentes}</strong> <span className="text-ink-2">a conferir</span></span>
-            <span><strong>{totais.conferidos}</strong> <span className="text-ink-2">decisões</span></span>
-            <span><strong>{totais.animaisPendentes}</strong> <span className="text-ink-2">animais pendentes</span></span>
+          <div className="flex min-w-64 flex-1 flex-col gap-1.5">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-aviso" /><strong>{totais.pendentes}</strong> <span className="text-ink-2">a conferir</span></span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-sage" /><strong>{totais.certas}</strong> <span className="text-ink-2">certas</span></span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-bay-600" /><strong>{totais.paraUnir}</strong> <span className="text-ink-2">para unir</span></span>
+              <span className="text-ink-2">· {totais.animaisPendentes} animais pendentes</span>
+            </div>
+            {(() => {
+              const tot = totais.pendentes + totais.certas + totais.paraUnir || 1;
+              return (
+                <div className="flex h-2 w-full max-w-md overflow-hidden rounded-pill bg-aviso-fundo" title="Progresso da conferência">
+                  <div className="bg-sage" style={{ width: `${(totais.certas / tot) * 100}%` }} />
+                  <div className="bg-bay-600" style={{ width: `${(totais.paraUnir / tot) * 100}%` }} />
+                </div>
+              );
+            })()}
           </div>
           <button className={`${botao.leve} ml-auto`} onClick={() => supabase.auth.signOut({ scope: 'local' })}>
             Sair
@@ -292,14 +311,14 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
             onChange={(e) => setBusca(e.target.value)}
             className="min-h-10 w-full rounded-campo border border-rule-strong bg-paper px-3 text-sm"
           />
-          <div className="mt-2 flex gap-1 text-xs">
-            {(['pendentes', 'conferidos', 'todos'] as Filtro[]).map((f) => (
+          <div className="mt-2 flex flex-wrap gap-1 text-xs">
+            {FILTROS.map(({ f, rotulo }) => (
               <button
                 key={f}
                 onClick={() => setFiltro(f)}
-                className={`rounded-pill px-3 py-1.5 font-medium ${filtro === f ? 'bg-ink text-paper' : 'bg-paper-1 text-ink-1 hover:bg-paper-2'}`}
+                className={`rounded-pill px-2.5 py-1.5 font-medium ${filtro === f ? 'bg-ink text-paper' : 'bg-paper-1 text-ink-1 hover:bg-paper-2'}`}
               >
-                {f === 'pendentes' ? 'A conferir' : f === 'conferidos' ? 'Conferidos' : 'Todos'}
+                {rotulo}
               </button>
             ))}
           </div>
@@ -310,20 +329,26 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
               <li key={a.animal_id}>
                 <button
                   onClick={() => selecionar(a.animal_id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-campo px-2 py-2 text-left text-sm ${
-                    a.animal_id === selecionado ? 'bg-sage-100' : 'hover:bg-paper-1'
-                  }`}
+                  className={`flex w-full items-center justify-between gap-2 rounded-campo border-l-4 px-2 py-2 text-left text-sm ${
+                    a.pendentes > 0 ? 'border-aviso' : a.para_unir > 0 ? 'border-bay-600' : 'border-sage'
+                  } ${a.animal_id === selecionado ? 'bg-paper-2 ring-1 ring-rule-strong' : 'hover:bg-paper-1'}`}
                 >
                   <span>
                     <span className="font-semibold">{a.numero_animal}</span>
                     {a.nome_animal && <span className="text-ink-2"> · {a.nome_animal}</span>}
                     {a.status !== 'ativo' && <span className="text-ink-2"> · fora do rebanho</span>}
                   </span>
-                  {a.pendentes > 0 ? (
-                    <span className="rounded-pill bg-aviso-fundo px-2 text-xs font-semibold text-aviso">{a.pendentes}</span>
-                  ) : (
-                    <span className="text-xs text-sage">✓</span>
-                  )}
+                  <span className="flex shrink-0 gap-1">
+                    {a.pendentes > 0 && (
+                      <span className="rounded-pill bg-aviso-fundo px-2 text-xs font-semibold text-aviso" title="Pares a conferir">{a.pendentes}</span>
+                    )}
+                    {a.certas > 0 && (
+                      <span className="rounded-pill bg-sage-100 px-2 text-xs font-semibold text-sage" title="Marcadas como certas">✓ {a.certas}</span>
+                    )}
+                    {a.para_unir > 0 && (
+                      <span className="rounded-pill bg-bay-50 px-2 text-xs font-semibold text-bay" title="Marcadas para unir">⇢ {a.para_unir}</span>
+                    )}
+                  </span>
                 </button>
               </li>
             ))}
@@ -420,11 +445,24 @@ export function FichaAnimal({
         return (
           <section
             key={`${p.atual.id}-${p.proxima.id}`}
-            className={`rounded-card border bg-paper p-4 ${p.revisao ? 'border-rule' : 'border-aviso shadow-card'}`}
+            className={`rounded-card border border-l-8 p-4 ${
+              !p.revisao
+                ? 'border-aviso bg-paper shadow-card'
+                : p.revisao.decisao === 'ok'
+                  ? 'border-sage bg-sage-100/40'
+                  : 'border-bay-600 bg-bay-50/60'
+            }`}
           >
-            <h3 className="font-semibold text-ink">
+            <h3 className="flex flex-wrap items-center gap-2 font-semibold text-ink">
               L{n} → L{n + 1}
-              {p.revisao && <span className="ml-2 rounded-pill bg-sage-100 px-2 py-0.5 text-xs font-semibold text-sage">Conferida: está certa</span>}
+              {!p.revisao && <span className="rounded-pill bg-aviso-fundo px-2 py-0.5 text-xs font-semibold text-aviso">A conferir</span>}
+              {p.revisao?.decisao === 'ok' && <span className="rounded-pill bg-sage px-2 py-0.5 text-xs font-semibold text-paper">✓ Está certa</span>}
+              {p.revisao?.decisao === 'unir' && <span className="rounded-pill bg-bay-600 px-2 py-0.5 text-xs font-semibold text-paper">⇢ Marcada para unir</span>}
+              {p.revisao && (
+                <span className="text-xs font-normal text-ink-2">
+                  {p.revisao.por ? `por ${p.revisao.por} ` : ''}em {formatarData(p.revisao.em)}
+                </span>
+              )}
             </h3>
             {!p.revisao && (
               <div
@@ -457,18 +495,16 @@ export function FichaAnimal({
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               {p.revisao ? (
-                ultima?.id === p.revisao.id && (
-                  <button className={botao.leve} disabled={ocupado} onClick={() => onDesfazer(p.revisao!.id)}>
-                    Desfazer
-                  </button>
-                )
+                <button className={botao.leve} disabled={ocupado} onClick={() => onDesfazer(p.revisao!.id)}>
+                  Desfazer marcação
+                </button>
               ) : (
                 <>
                   <button className={botao.contorno} disabled={ocupado} onClick={() => onOk(p)}>
-                    Está certa
+                    ✓ Está certa
                   </button>
-                  <button className={botao.solido} disabled={ocupado} onClick={() => onUnir(p)}>
-                    Unir com a próxima
+                  <button className={botao.solido} disabled={ocupado} onClick={() => onUnir(p)} title="Só marca. A união é feita depois, quando a conferência da fazenda terminar.">
+                    ⇢ Marcar para unir com a próxima
                   </button>
                 </>
               )}
