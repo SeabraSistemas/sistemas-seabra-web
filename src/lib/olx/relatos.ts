@@ -1,15 +1,19 @@
 /**
- * "Relatar um problema" no painel do /olx: o cliente conta o que aconteceu (digitando ou ditando), pode mandar
- * um print da tela, e o painel junta sozinho onde ele estava. O administrador vê em /olx/admin e recebe aviso no
- * Telegram (se ligou o dele). Tabela olx_relatos (supabase/olx/olx_03_relatos.sql).
+ * "Bugs / melhorias" no painel do /olx: o cliente relata um bug ou sugere uma melhoria (digitando ou ditando),
+ * pode mandar um print da tela, e o painel junta sozinho onde ele estava. O administrador vê em /olx/admin e
+ * recebe aviso no Telegram (se ligou o dele). Tabela olx_relatos (supabase/olx/olx_03_relatos.sql e olx_04).
  */
 
 export type StatusRelato = 'novo' | 'resolvido';
+export type TipoRelato = 'bug' | 'melhoria';
+export const TIPOS_RELATO: readonly TipoRelato[] = ['bug', 'melhoria'];
+export const ROTULO_TIPO: Record<TipoRelato, string> = { bug: 'Bug', melhoria: 'Melhoria' };
 
 export interface Relato {
   id: string;
   clienteId: string;
   criadoEm: number;
+  tipo: TipoRelato;
   texto: string;
   contexto: Record<string, string>;
   temImagem: boolean;
@@ -20,6 +24,7 @@ export interface Relato {
 export interface NovoRelato {
   clienteId: string;
   criadoEm: number;
+  tipo: TipoRelato;
   texto: string;
   contexto: Record<string, string>;
   /** data URL (JPEG/PNG/WebP) ou null. */
@@ -39,19 +44,20 @@ const CHAVES_CONTEXTO_NAVEGADOR = ['aba', 'pagina', 'tela'] as const;
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Confere o que veio do painel. Nunca lança: devolve o relato limpo ou o motivo da recusa. */
-export function lerRelato(v: unknown): { texto: string; imagem: string | null; contexto: Record<string, string> } | { erro: string } {
+export function lerRelato(v: unknown): { tipo: TipoRelato; texto: string; imagem: string | null; contexto: Record<string, string> } | { erro: string } {
   const o = obj(v);
+  const tipo: TipoRelato = o.tipo === 'melhoria' ? 'melhoria' : 'bug';
   const texto = (typeof o.texto === 'string' ? o.texto : '').replace(/\r\n?/g, '\n').trim().slice(0, MAX_TEXTO_RELATO);
   let imagem: string | null = null;
   if (o.imagem != null && o.imagem !== '') {
     if (typeof o.imagem !== 'string' || o.imagem.length > MAX_IMAGEM_RELATO || !IMAGEM_OK.test(o.imagem)) return { erro: 'O print veio grande demais ou num formato que não aceito. Tente de novo.' };
     imagem = o.imagem;
   }
-  if (!texto && !imagem) return { erro: 'Escreva o que aconteceu ou mande um print.' };
+  if (!texto && !imagem) return { erro: tipo === 'melhoria' ? 'Conte a melhoria que você quer ou mande um print.' : 'Escreva o que aconteceu ou mande um print.' };
   const c = obj(o.contexto);
   const contexto: Record<string, string> = {};
   for (const k of CHAVES_CONTEXTO_NAVEGADOR) if (typeof c[k] === 'string' && c[k]) contexto[k] = (c[k] as string).slice(0, 300);
-  return { texto, imagem, contexto };
+  return { tipo, texto, imagem, contexto };
 }
 
 /** Rótulos do contexto, na ordem em que o administrador lê. */

@@ -684,12 +684,16 @@ test('municípios: todo nome do IBGE vira um caminho válido na OLX, e as exceç
 test('relatar problema: texto e print conferidos, contexto só com o que o navegador pode contar', async () => {
   const png = 'data:image/jpeg;base64,' + 'A'.repeat(100);
   assert.deepEqual(lerRelato({ texto: '  Cliquei em salvar\r\ne sumiu  ', imagem: png, contexto: { aba: 'O que buscar', modo: 'real', pagina: '/olx' } }), {
+    tipo: 'bug',
     texto: 'Cliquei em salvar\ne sumiu',
     imagem: png,
     contexto: { aba: 'O que buscar', pagina: '/olx' },
   });
-  assert.deepEqual(lerRelato({ texto: '', imagem: png }), { texto: '', imagem: png, contexto: {} }, 'só o print vale');
+  assert.deepEqual(lerRelato({ texto: '', imagem: png }), { tipo: 'bug', texto: '', imagem: png, contexto: {} }, 'só o print vale');
+  assert.equal((lerRelato({ tipo: 'melhoria', texto: 'horário por busca' }) as { tipo: string }).tipo, 'melhoria');
+  assert.equal((lerRelato({ tipo: 'qualquer', texto: 'oi' }) as { tipo: string }).tipo, 'bug', 'tipo desconhecido vira bug');
   assert.ok('erro' in lerRelato({ texto: '   ' }), 'sem texto e sem print, recusa');
+  assert.match((lerRelato({ tipo: 'melhoria', texto: '' }) as { erro: string }).erro, /melhoria/);
   assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'javascript:alert(1)' }), 'imagem só como data URL de imagem');
   assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'data:image/svg+xml;base64,AAAA' }), 'svg não');
   assert.ok('erro' in lerRelato({ texto: 'oi', imagem: 'data:image/jpeg;base64,' + 'A'.repeat(MAX_IMAGEM_RELATO) }), 'grande demais');
@@ -700,14 +704,16 @@ test('relatar problema: texto e print conferidos, contexto só com o que o naveg
   assert.match(a.texto, /Ana &lt;b&gt;/);
   assert.match(a.texto, /quebrou &lt;script&gt;/);
   assert.match(a.texto, /com print · aba Resultados/);
+  assert.match(a.texto, /Bug relatado/);
   assert.equal(a.botoes.length, 1);
+  assert.match(avisoRelato({ nome: 'Ana', email: 'a@x.com' }, 'ideia', false, null, 'https://x/olx/admin', 'melhoria').texto, /Melhoria sugerida/);
   assert.equal(avisoRelato({ nome: 'Ana', email: 'a@x.com' }, '', false, null, 'http://localhost:3000/olx/admin').botoes.length, 0);
 
   // repositório em memória: cria, lista sem imagem, lê a imagem, marca, conta por dia
   const r = new RepoMemoria();
-  const id = await r.criarRelato({ clienteId: 'c1', criadoEm: AGORA, texto: 'oi', contexto: { aba: 'Resultados' }, imagem: png });
+  const id = await r.criarRelato({ clienteId: 'c1', criadoEm: AGORA, tipo: 'melhoria', texto: 'oi', contexto: { aba: 'Resultados' }, imagem: png });
   const [l] = await r.listarRelatos(10);
-  assert.deepEqual([l.id, l.temImagem, l.status, 'imagem' in l], [id, true, 'novo', false]);
+  assert.deepEqual([l.id, l.tipo, l.temImagem, l.status, 'imagem' in l], [id, 'melhoria', true, 'novo', false]);
   assert.equal(await r.imagemRelato(id), png);
   assert.equal(await r.marcarRelato(id, 'resolvido', AGORA + 1), true);
   assert.equal((await r.listarRelatos(10))[0].resolvidoEm, AGORA + 1);

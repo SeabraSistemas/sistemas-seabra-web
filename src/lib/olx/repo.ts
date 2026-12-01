@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { NovoRelato, Relato, StatusRelato } from '@/lib/olx/relatos';
+import type { NovoRelato, Relato, StatusRelato, TipoRelato } from '@/lib/olx/relatos';
 import type { ChaveDoc, Cliente } from '@/lib/olx/tipos';
 
 /**
@@ -124,14 +124,14 @@ export class RepoMemoria implements Repo {
   relatos: (Relato & { imagem: string | null })[] = [];
   async criarRelato(r: NovoRelato) {
     const id = `r${this.relatos.length + 1}`;
-    this.relatos.push({ id, clienteId: r.clienteId, criadoEm: r.criadoEm, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.imagem != null, imagem: r.imagem, status: 'novo', resolvidoEm: null });
+    this.relatos.push({ id, clienteId: r.clienteId, criadoEm: r.criadoEm, tipo: r.tipo, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.imagem != null, imagem: r.imagem, status: 'novo', resolvidoEm: null });
     return id;
   }
   async listarRelatos(limite: number) {
     return [...this.relatos]
       .sort((a, b) => b.criadoEm - a.criadoEm)
       .slice(0, limite)
-      .map((r) => ({ id: r.id, clienteId: r.clienteId, criadoEm: r.criadoEm, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.temImagem, status: r.status, resolvidoEm: r.resolvidoEm }));
+      .map((r) => ({ id: r.id, clienteId: r.clienteId, criadoEm: r.criadoEm, tipo: r.tipo, texto: r.texto, contexto: { ...r.contexto }, temImagem: r.temImagem, status: r.status, resolvidoEm: r.resolvidoEm }));
   }
   async imagemRelato(id: string) {
     return this.relatos.find((r) => r.id === id)?.imagem ?? null;
@@ -292,7 +292,7 @@ export class RepoSupabase implements Repo {
   async criarRelato(r: NovoRelato) {
     const { data, error } = await this.db
       .from('olx_relatos')
-      .insert({ cliente_id: r.clienteId, criado_em: new Date(r.criadoEm).toISOString(), texto: r.texto, contexto: r.contexto, imagem: r.imagem })
+      .insert({ cliente_id: r.clienteId, criado_em: new Date(r.criadoEm).toISOString(), tipo: r.tipo, texto: r.texto, contexto: r.contexto, imagem: r.imagem })
       .select('id')
       .single();
     if (error) throw new Error(`olx_relatos: ${error.message}`);
@@ -301,15 +301,16 @@ export class RepoSupabase implements Repo {
   async listarRelatos(limite: number) {
     const { data, error } = await this.db
       .from('olx_relatos')
-      .select('id, cliente_id, criado_em, texto, contexto, tem_imagem, status, resolvido_em')
+      .select('id, cliente_id, criado_em, tipo, texto, contexto, tem_imagem, status, resolvido_em')
       .order('criado_em', { ascending: false })
       .limit(limite);
     if (error) throw new Error(`olx_relatos: ${error.message}`);
-    type Linha = { id: string; cliente_id: string; criado_em: string; texto: string; contexto: Record<string, string> | null; tem_imagem: boolean; status: StatusRelato; resolvido_em: string | null };
+    type Linha = { id: string; cliente_id: string; criado_em: string; tipo: TipoRelato | null; texto: string; contexto: Record<string, string> | null; tem_imagem: boolean; status: StatusRelato; resolvido_em: string | null };
     return (data as Linha[]).map((l) => ({
       id: l.id,
       clienteId: l.cliente_id,
       criadoEm: Date.parse(l.criado_em),
+      tipo: l.tipo === 'melhoria' ? ('melhoria' as const) : ('bug' as const),
       texto: l.texto,
       contexto: l.contexto ?? {},
       temImagem: l.tem_imagem,

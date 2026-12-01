@@ -11,8 +11,8 @@ const quando = (ms: number | null) =>
   ms == null ? 'nunca' : new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /**
- * "Relatar um problema": guarda o que o cliente contou (texto e print) junto com o retrato do robô naquele
- * momento, e avisa o administrador no Telegram. O print chega pronto do navegador (data URL reduzida).
+ * "Bugs / melhorias": guarda o que o cliente contou (bug ou melhoria, texto e print) junto com o retrato do robô
+ * naquele momento, e avisa o administrador no Telegram. O print chega pronto do navegador (data URL reduzida).
  */
 export async function POST(request: Request) {
   const ctx = await contexto(request, true);
@@ -37,11 +37,11 @@ export async function POST(request: Request) {
       ...(estado.ultimoErro ? { ultimoErro: estado.ultimoErro.slice(0, 300) } : {}),
       ...(eu.id !== dono.id ? { relatadoPor: eu.email } : {}),
     };
-    const id = await repo().criarRelato({ clienteId: dono.id, criadoEm: agora, texto: lido.texto, contexto: contextoFinal, imagem: lido.imagem });
+    const id = await repo().criarRelato({ clienteId: dono.id, criadoEm: agora, tipo: lido.tipo, texto: lido.texto, contexto: contextoFinal, imagem: lido.imagem });
 
     // Aviso para cada administrador que ligou o Telegram (falha aqui não desfaz o relato).
     const admins = (await repo().listarClientes()).filter((c) => c.papel === 'admin' && c.telegramChatId);
-    const { texto, botoes } = avisoRelato(dono, lido.texto, lido.imagem != null, lido.contexto.aba ?? null, `${new URL(request.url).origin}/olx/admin#relatos`);
+    const { texto, botoes } = avisoRelato(dono, lido.texto, lido.imagem != null, lido.contexto.aba ?? null, `${new URL(request.url).origin}/olx/admin#relatos`, lido.tipo);
     await Promise.all(admins.map((a) => avisar(a, texto, botoes)));
 
     return NextResponse.json({ ok: true, id }, { headers: SEM_CACHE });
