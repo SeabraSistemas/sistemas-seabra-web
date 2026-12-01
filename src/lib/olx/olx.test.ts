@@ -43,6 +43,7 @@ test('leitura: datas "Hoje", "Ontem" e "27 nov" no relógio de Brasília', () =>
   assert.equal(parseDataAnuncio('Hoje, 13:48', AGORA), Date.UTC(2026, 10, 27, 16, 48));
   assert.equal(parseDataAnuncio('Ontem, 13:48', AGORA), Date.UTC(2026, 10, 26, 16, 48));
   assert.equal(parseDataAnuncio('25 nov, 09:05', AGORA), Date.UTC(2026, 10, 25, 12, 5));
+  assert.equal(parseDataAnuncio('18 de nov, 10:53', AGORA), Date.UTC(2026, 10, 18, 13, 53), 'formato com "de" (cards de produto, 01/12/2026)');
   assert.equal(parseDataAnuncio('30 dez, 10:00', Date.UTC(2027, 0, 2, 15, 0)), Date.UTC(2026, 11, 30, 13, 0), 'dezembro lido em janeiro é do ano anterior');
   assert.equal(parseDataAnuncio('sem data', AGORA), null);
 });
@@ -745,4 +746,17 @@ test('regras da busca mudaram: os ignorados dela são esquecidos para a próxima
   const r = esquecerIgnorados(leads, ['b1']);
   assert.equal(r.esquecidos, 1);
   assert.deepEqual(r.leads.map((l) => l.id), ['2', '3', '4']);
+});
+
+test('card de produto com a data "18 de nov, 10:53" (lido na busca de vara de pesca em 01/12/2026)', () => {
+  const agora = Date.UTC(2026, 11, 1, 15, 0);
+  const url = 'https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/vara-para-molinete-voxxi-v400-1802-1-80-m-15-30-lb-1554048679';
+  const a = parseCard(url, 'Vara para Molinete Voxxi V400 1802 - 1,80 m 15-30 lb\nR$ 70\n\nFlorianópolis, Ingleses\n\n18 de nov, 10:53\n\nChat\nSlide 1\nSlide 2\nAdicionar aos favoritos', agora);
+  assert.ok(a);
+  assert.equal(a.preco, 70);
+  assert.equal(a.cidade, 'Florianópolis, Ingleses');
+  assert.equal(a.publicadoEm, Date.UTC(2026, 10, 18, 13, 53));
+  const kit = parseCard('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/kit-de-pesca-infantil-1491358316', 'Kit de pesca infantil\nEntrega Fácil\n\nsbrivarolla\n5.0\n\nR$ 80\nem até 1x de R$ 80,00 sem juros\n\nFlorianópolis, Ingleses\n\n12 de nov, 11:44\n\nSlide 1\nAdicionar aos favoritos', agora);
+  assert.equal(kit?.publicadoEm, Date.UTC(2026, 10, 12, 14, 44));
+  assert.equal(kit?.cidade, 'Florianópolis, Ingleses');
 });
