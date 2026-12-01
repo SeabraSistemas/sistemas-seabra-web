@@ -1,4 +1,4 @@
-import type { Lead } from '@/lib/olx/tipos';
+import type { Config, Lead } from '@/lib/olx/tipos';
 
 const DIA = 86_400_000;
 
@@ -61,4 +61,24 @@ export function resumo(leads: Lead[]): Resumo {
     taxaResposta: reais.length === 0 ? null : responderam / reais.length,
     medianaHorasAteResposta: mediana,
   };
+}
+
+/**
+ * Buscas cujas exigências (preço, palavras no título, cidades, idade, particular…) mudaram de uma configuração para a
+ * outra. As duas passaram por normalizarConfig, então comparar o JSON das regras é estável.
+ */
+export function buscasComRegrasNovas(antes: Config, depois: Config): string[] {
+  const velhas = new Map(antes.buscas.map((b) => [b.id, JSON.stringify(b.regras)]));
+  return depois.buscas.filter((b) => velhas.has(b.id) && velhas.get(b.id) !== JSON.stringify(b.regras)).map((b) => b.id);
+}
+
+/**
+ * Esquece os anúncios ignorados (nunca enviados) dessas buscas. A próxima leitura da busca acha os mesmos anúncios de
+ * novo e aplica as exigências novas com o card inteiro (patrocinado, vendedor, data de publicação), que o lead não
+ * guarda. Assim afrouxar uma regra recupera o que ela tinha barrado, e apertar não deixa passar nada sem conferir.
+ */
+export function esquecerIgnorados(leads: Lead[], buscaIds: string[]): { leads: Lead[]; esquecidos: number } {
+  const alvo = new Set(buscaIds);
+  const ficam = leads.filter((l) => !(l.status === 'ignorado' && l.enviadoEm == null && alvo.has(l.buscaId)));
+  return { leads: ficam, esquecidos: leads.length - ficam.length };
 }
