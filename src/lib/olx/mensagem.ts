@@ -8,6 +8,18 @@ export interface ContextoMensagem {
   titulo: string;
   cidade: string;
   preco: number | null;
+  /** Instante do envio: "bom dia", "boa tarde" e "boa noite" seguem a hora de Brasília. Sem ele, o texto fica como saiu. */
+  agora?: number;
+}
+
+/** "Bom dia" até meio-dia, "boa tarde" até 18h, "boa noite" depois, pela hora de Brasília. Mantém a maiúscula escrita. */
+export function ajustarSaudacao(texto: string, agora: number): string {
+  const h = new Date(agora - 3 * 3_600_000).getUTCHours();
+  const certa = h < 12 ? 'bom dia' : h < 18 ? 'boa tarde' : 'boa noite';
+  return texto.replace(/\b(bom dia|boa tarde|boa noite)\b/gi, (achada: string) => {
+    if (achada === achada.toUpperCase()) return certa.toUpperCase();
+    return achada[0] === achada[0].toUpperCase() ? certa[0].toUpperCase() + certa.slice(1) : certa;
+  });
 }
 
 const VARIAVEIS = ['titulo', 'cidade', 'preco'] as const;
@@ -31,11 +43,24 @@ export function renderizar(template: string, ctx: ContextoMensagem, sorteio: () 
     cidade: ctx.cidade,
     preco: ctx.preco != null ? dinheiro(ctx.preco) : '',
   };
-  return comOpcoes
+  const texto = comOpcoes
     .replace(/\{([^{}]*)\}/g, (inteiro, nome: string) => (nome.trim() in valores ? valores[nome.trim()] : inteiro))
     .replace(/[ \t]+/g, ' ')
     .replace(/ +([,.!?])/g, '$1')
     .trim();
+  return ctx.agora != null ? ajustarSaudacao(texto, ctx.agora) : texto;
+}
+
+/** Sorteio fixo por anúncio (a prévia de cada um não muda a cada atualização do painel). */
+export function sorteioFixo(semente: string): () => number {
+  let s = 0;
+  for (const c of semente) s = (Math.imul(s, 31) + c.charCodeAt(0)) | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** Sorteia um dos textos configurados (o da busca ou, se não houver, o padrão). */

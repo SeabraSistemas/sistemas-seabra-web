@@ -171,6 +171,28 @@ export interface EstadoRobo {
   extensaoVistaEm: number | null;
   /** Versão da extensão que falou por último. */
   extensaoVersao: string | null;
+  /** Placar da última rodada de cada busca (por id): o painel mostra ao cliente o quanto o robô leu. */
+  leituras: Record<string, LeituraBusca>;
+}
+
+/** Uma rodada de busca somada página a página (a extensão manda cada página lida separada). */
+export interface LeituraBusca {
+  /** Quando chegou a última página da rodada. */
+  em: number;
+  /** Anúncios lidos em cada página, na ordem. */
+  porPagina: number[];
+  /** Anúncios lidos (cards entendidos) na rodada. */
+  lidos: number;
+  /** Cards que a leitura não entendeu (sem link ou sem título). */
+  ilegiveis: number;
+  /** De outra cidade que a OLX misturou na página: nem entram na lista. */
+  foraDoLugar: number;
+  /** Já estavam na lista de rodadas anteriores. */
+  jaConhecidos: number;
+  /** Entraram agora: prontos para enviar + ignorados. */
+  novos: number;
+  /** Dos novos, os que passaram nas regras. */
+  prontos: number;
 }
 
 export const REGRAS_VAZIAS: Regras = {
@@ -200,7 +222,7 @@ export function configPadrao(): Config {
 }
 
 export function estadoRoboVazio(): EstadoRobo {
-  return { ultimaExecucao: null, ultimaAcao: null, sessao: 'desconhecida', ultimoErro: null, envios: [], proximoEnvioApos: 0, ultimaBuscaEm: {}, giroBusca: {}, ultimoMonitorEm: 0, pausadoAte: 0, extensaoVistaEm: null, extensaoVersao: null };
+  return { ultimaExecucao: null, ultimaAcao: null, sessao: 'desconhecida', ultimoErro: null, envios: [], proximoEnvioApos: 0, ultimaBuscaEm: {}, giroBusca: {}, ultimoMonitorEm: 0, pausadoAte: 0, extensaoVistaEm: null, extensaoVersao: null, leituras: {} };
 }
 
 /** Quem usa o serviço: cada cliente tem o seu funil, a sua configuração e a sua extensão. */

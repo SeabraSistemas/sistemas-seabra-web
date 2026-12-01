@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { RelatarProblema } from '@/components/olx/RelatarProblema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,7 +25,7 @@ import {
 } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
 import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
-import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
+import { escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
@@ -455,6 +455,19 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
     carregar();
   }
 
+  /** Devolve o recado para mostrar ao lado do botão. */
+  async function buscarAgora(): Promise<string> {
+    const r = await fetch(api('buscar-agora'), { method: 'POST', headers: CAB, body: '{}' });
+    if (!r.ok) return 'Não consegui pedir a busca. Tente de novo.';
+    const j = (await r.json()) as { buscas: number; ativas: number };
+    carregar();
+    if (j.ativas === 0) return 'Nenhuma busca ligada em O que buscar.';
+    if (j.buscas === 0) return 'O robô acabou de buscar. Espere uns 2 minutos para pedir de novo.';
+    return dados?.expediente
+      ? `Pedido feito, mas o robô está descansando (${dados.expediente}). A busca roda quando ele voltar.`
+      : 'Pedido feito. Com o Chrome aberto, a busca começa em até 1 minuto e o placar abaixo se atualiza sozinho.';
+  }
+
   if (!dados || !cfg) return <main className="mx-auto max-w-6xl p-6 text-sm text-muted-foreground">{erro ?? 'Carregando…'}</main>;
 
   const { estado, cliente } = dados;
@@ -564,7 +577,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
         ))}
       </nav>
 
-      {aba === 'Resultados' && <Resultados dados={dados} mudarLead={mudarLead} />}
+      {aba === 'Resultados' && <Resultados dados={dados} mudarLead={mudarLead} buscarAgora={buscarAgora} />}
       {aba === 'O que buscar' && <Buscas cfg={cfg} mexer={mexer} />}
       {aba === 'Mensagem e horários' && <MensagemRitmo cfg={cfg} prontos={dados.resumo.porStatus.fila} mexer={mexer} salvarAgora={salvar} />}
       {aba === 'Extensão' && <Extensao dados={dados} viva={extensaoViva} />}
@@ -699,7 +712,85 @@ function Grande({ ativo, numero, rotulo, cor, extra, onClick }: { ativo: boolean
   );
 }
 
-function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string, s: 'respondeu' | 'descartado' | 'fila') => void }) {
+/** O que o robô leu na última rodada de cada busca ligada, e o botão para buscar já. */
+function Placar({ dados, buscarAgora }: { dados: Dados; buscarAgora: () => Promise<string> }) {
+  const [recado, setRecado] = useState<string | null>(null);
+  const [pedindo, setPedindo] = useState(false);
+  const ativas = dados.config.buscas.filter((b) => b.ativa);
+  const lugares = (b: Busca) => {
+    const m = b.montada;
+    if (!m) return null;
+    if (m.municipios.length > 0) return m.municipios.map((x) => x.nome).join(', ');
+    return m.ufs.length > 0 ? m.ufs.map((u) => u.toUpperCase()).join(', ') : null;
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto font-medium">O que o robô leu na última busca</h2>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={pedindo || ativas.length === 0}
+          onClick={async () => {
+            setPedindo(true);
+            setRecado(await buscarAgora());
+            setPedindo(false);
+          }}
+        >
+          <RefreshCw className={cn('size-4', pedindo && 'animate-spin')} /> Buscar agora
+        </Button>
+      </div>
+      {recado && <p className="text-sm text-sky-200">{recado}</p>}
+      {ativas.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhuma busca ligada. Diga o que buscar na aba O que buscar.</p>
+      ) : (
+        <ul className="space-y-1.5 text-sm">
+          {ativas.map((b) => {
+            const l = dados.estado.leituras?.[b.id];
+            const onde = lugares(b);
+            const cheias = l != null && l.porPagina.length > 0 && Math.min(...l.porPagina) >= 45;
+            return (
+              <li key={b.id}>
+                <span className="font-medium">{b.nome}</span>
+                {l == null ? (
+                  <span className="text-muted-foreground"> · ainda não buscou</span>
+                ) : (
+                  <>
+                    <span className="text-muted-foreground"> · {dataHora(l.em)}</span>
+                    <div className="text-muted-foreground">
+                      Leu {l.lidos} {l.lidos === 1 ? 'anúncio' : 'anúncios'} em {l.porPagina.length} {l.porPagina.length === 1 ? 'página' : 'páginas'}
+                      {l.porPagina.length > 1 && ` (${l.porPagina.join(' + ')})`}
+                      {l.foraDoLugar > 0 && ` · ${l.foraDoLugar} de fora ${onde ? `de ${onde}` : 'das cidades escolhidas'}`}
+                      {l.jaConhecidos > 0 && ` · ${l.jaConhecidos} já vistos antes`}
+                      {` · ${l.novos} ${l.novos === 1 ? 'novo' : 'novos'}`}
+                      {' · '}
+                      <span className={l.prontos > 0 ? 'text-sky-300' : undefined}>
+                        {l.prontos} {l.prontos === 1 ? 'pronto' : 'prontos'} para enviar
+                      </span>
+                      {l.novos - l.prontos > 0 && ` · ${l.novos - l.prontos} ${l.novos - l.prontos === 1 ? 'barrado' : 'barrados'} pelas regras (veja em Ignorados)`}
+                      {l.ilegiveis > 0 && ` · ${l.ilegiveis} que não consegui ler`}
+                    </div>
+                    {cheias && <div className="text-xs text-amber-300">Todas as páginas vieram cheias: a OLX deve ter mais. Para ler mais, aumente “Páginas lidas por lugar” em O que buscar.</div>}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A mensagem que o anúncio pronto vai receber (uma das variações, a mesma a cada atualização da tela). */
+function previaMensagem(l: Lead, cfg: Config, agora: number): string | null {
+  const busca = cfg.buscas.find((b) => b.id === l.buscaId);
+  const sorteio = sorteioFixo(l.id);
+  const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
+  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: (l.cidade.split(',')[0] ?? '').trim(), preco: l.preco, agora }, sorteio) : null;
+}
+
+function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead: (id: string, s: 'respondeu' | 'descartado' | 'fila') => void; buscarAgora: () => Promise<string> }) {
   const { resumo: r, leads, agora } = dados;
   const conta = useMemo(() => {
     const n = {} as Record<Visao, number>;
@@ -736,12 +827,13 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
             Ensaio: {conta.fila} {conta.fila === 1 ? 'anúncio pronto' : 'anúncios prontos'} para receber a mensagem
           </button>
           <p className={cn(texto, 'mt-1')}>
-            Nada foi enviado. A cada {cfg.monitoramento.buscarACadaMin} minutos o robô refaz as buscas e junta aqui os anúncios que passam nas suas regras, sem abrir o chat de ninguém.
-            Para começar, abra Mensagem e horários e clique em Enviar: ele manda para eles um por um, no ritmo configurado (até {cfg.ritmo.maxPorDia} por dia), e para os novos que forem
-            aparecendo.
+            Nada foi enviado. A cada {cfg.monitoramento.buscarACadaMin} minutos o robô refaz as buscas e junta aqui os anúncios que passam nas suas regras, sem abrir o chat de ninguém
+            (para não esperar, use Buscar agora). Confira a lista e a mensagem de cada um. Para começar, abra Mensagem e horários e clique em Enviar: ele manda para eles um por um, no
+            ritmo configurado (até {cfg.ritmo.maxPorDia} por dia), e para os novos que forem aparecendo.
           </p>
         </div>
       )}
+      <Placar dados={dados} buscarAgora={buscarAgora} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {(
           [
@@ -806,6 +898,10 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
                     {l.titulo} <ExternalLink className="mt-1 size-3 shrink-0 opacity-60" />
                   </a>
                   {l.mensagem && <div className="mt-1 text-xs text-muted-foreground">“{l.mensagem}”</div>}
+                  {l.status === 'fila' && (() => {
+                    const p = previaMensagem(l, cfg, agora);
+                    return p ? <div className="mt-1 text-xs text-sky-300/80">Vai receber: “{p}”</div> : <div className="mt-1 text-xs text-amber-300">Sem mensagem configurada</div>;
+                  })()}
                 </td>
                 <td className="whitespace-nowrap p-2 tabular-nums">{dinheiro(l.preco)}</td>
                 <td className="p-2">{l.cidade}</td>
@@ -1207,7 +1303,7 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               info={[
                 'É a primeira mensagem que o robô manda para o vendedor de cada anúncio desta busca que passou nos filtros. Serve quando esta busca pede um recado diferente do padrão (ex.: uma busca de imóveis e outra de carros).',
                 'Escreva o mesmo recado de jeitos diferentes, uma variação em cada caixa. A cada envio o robô sorteia uma delas. Assim as mensagens não saem todas iguais, e mensagem igual repetida em massa é justamente o que a OLX trata como spam. Quanto mais variações, melhor; o limite é 10.',
-                'Use {titulo}, {cidade} e {preco} para puxar os dados do anúncio, e [Olá|Oi|Bom dia] para o robô sortear uma das palavras.',
+                'Use {titulo}, {cidade} e {preco} para puxar os dados do anúncio, e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. “Bom dia” vira “Boa tarde” depois do meio-dia, sozinho.',
                 'Sem nenhuma variação aqui, esta busca usa a mensagem padrão da aba Mensagem e horários.',
               ]}
             >
@@ -1260,7 +1356,8 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
   const setR = (p: Partial<Config['ritmo']>) => mexer((c) => ({ ...c, ritmo: { ...c.ritmo, ...p } }));
 
   function trocarModo(simulado: boolean) {
-    const aviso = `Ligar o envio: a extensão vai mandar a mensagem pela conta da OLX logada no seu Chrome para ${prontos === 1 ? 'o anúncio pronto' : `os ${prontos} anúncios prontos`} e para os novos que aparecerem, um por um, no ritmo configurado (até ${r.maxPorDia} por dia). Continuar?`;
+    const para = prontos === 0 ? 'para os anúncios novos que passarem nas suas regras (agora nenhum está pronto)' : `para ${prontos === 1 ? 'o anúncio pronto' : `os ${prontos} anúncios prontos`} e para os novos que aparecerem`;
+    const aviso = `Ligar o envio: a extensão vai mandar a mensagem pela conta da OLX logada no seu Chrome ${para}, um por um, no ritmo configurado (até ${r.maxPorDia} por dia). Continuar?`;
     if (!simulado && !window.confirm(aviso)) return;
     const n = { ...cfg, modoSimulado: simulado };
     mexer(() => n);
@@ -1280,8 +1377,8 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
           />
         </h2>
         <p className={texto}>
-          Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. Mensagem curta e sem link responde
-          mais e chama menos atenção.
+          Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. “Bom dia” vira “Boa tarde” depois
+          do meio-dia, sozinho. Mensagem curta e sem link responde mais e chama menos atenção.
         </p>
         <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={EXEMPLO.carros} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
       </div>

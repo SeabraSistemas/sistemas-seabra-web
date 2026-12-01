@@ -16,6 +16,15 @@ export type Tarefa =
 
 const MIN = 60_000;
 
+/** Busca lida há menos que isso não é refeita pelo "Buscar agora": a extensão pode estar no meio dela. */
+export const BUSCAR_AGORA_MIN_MS = 2 * MIN;
+
+/** "Buscar agora": tira a última leitura das buscas ativas, e a próxima conversa da extensão já busca. */
+export function buscasParaAgora(cfg: Config, ultimaBuscaEm: Record<string, number>, agora: number): { ultimaBuscaEm: Record<string, number>; liberadas: string[] } {
+  const liberadas = cfg.buscas.filter((b) => b.ativa && agora - (ultimaBuscaEm[b.id] ?? 0) >= BUSCAR_AGORA_MIN_MS).map((b) => b.id);
+  return { ultimaBuscaEm: Object.fromEntries(Object.entries(ultimaBuscaEm).filter(([b]) => !liberadas.includes(b))), liberadas };
+}
+
 function paginaN(url: string, n: number): string {
   if (n === 1) return url;
   const u = new URL(url);
@@ -49,7 +58,7 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
           chatUrl: `https://chat.olx.com.br/?list-id=${lead.id}`,
           anuncioUrl: lead.url,
           // {cidade} é só a cidade: o card traz "Joinville, Centro" e o bairro na mensagem soa robótico.
-          texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco }, sorteio),
+          texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco, agora }, sorteio),
           // A extensão ainda sabe só digitar sem enviar (o ensaio antigo); o servidor não pede mais isso.
           simular: false,
           exigirParticular: busca?.regras.apenasParticular === true,

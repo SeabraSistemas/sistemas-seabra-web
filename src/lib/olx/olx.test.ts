@@ -11,11 +11,11 @@ import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
 import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
-import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
+import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
-import { proximaTarefa } from '@/lib/olx/tarefa';
+import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa } from '@/lib/olx/tarefa';
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
 const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
@@ -254,6 +254,11 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.deepEqual(r, { novos: 3, aFila: 1 });
   assert.equal((await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000')], AGORA)).novos, 0, 'não repete anúncio');
   assert.equal((await a.lerEstadoRobo(C)).ultimaBuscaEm.b1, AGORA);
+  // placar da rodada: as duas páginas vieram juntas (mesma rodada) e somam
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1 });
+  // rodada seguinte (mais de 5 min depois) recomeça o placar; card sem título não entra
+  await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), { url: 'https://sc.olx.com.br/x', texto: '' }], AGORA + 60 * 60_000);
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0 });
   assert.deepEqual(await a.lerLeads('c_outro'), [], 'o funil é de cada cliente');
   assert.equal((await ap.aplicarBusca('c_outro', 'b1', [card('1000009', '1')], AGORA)).novos, 0, 'busca de outro cliente não existe para este');
 
@@ -792,4 +797,34 @@ test('card de produto com a data "18 de nov, 10:53" (lido na busca de vara de pe
   const kit = parseCard('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/kit-de-pesca-infantil-1491358316', 'Kit de pesca infantil\nEntrega Fácil\n\nsbrivarolla\n5.0\n\nR$ 80\nem até 1x de R$ 80,00 sem juros\n\nFlorianópolis, Ingleses\n\n12 de nov, 11:44\n\nSlide 1\nAdicionar aos favoritos', agora);
   assert.equal(kit?.publicadoEm, Date.UTC(2026, 10, 12, 14, 44));
   assert.equal(kit?.cidade, 'Florianópolis, Ingleses');
+});
+
+test('saudação segue a hora de Brasília e a prévia de cada anúncio não muda entre atualizações', () => {
+  const manha = Date.UTC(2026, 11, 1, 13, 0); // 10h em Brasília
+  const tarde = Date.UTC(2026, 11, 1, 17, 19); // 14h19
+  assert.equal(ajustarSaudacao('Bom dia, tudo bem?', manha), 'Bom dia, tudo bem?');
+  assert.equal(ajustarSaudacao('Bom dia, tudo bem?', tarde), 'Boa tarde, tudo bem?');
+  assert.equal(ajustarSaudacao('BOM DIA!', tarde), 'BOA TARDE!');
+  assert.equal(ajustarSaudacao('oi, boa noite', manha), 'oi, bom dia');
+  assert.equal(ajustarSaudacao('Olá, tudo bem?', tarde), 'Olá, tudo bem?', 'sem saudação de horário, nada muda');
+  assert.equal(renderizar('[Bom dia], tudo bem? Melhora o preço?', { titulo: 'Vara', cidade: 'Florianópolis', preco: 70, agora: tarde }), 'Boa tarde, tudo bem? Melhora o preço?');
+  assert.equal(renderizar('[Bom dia], tudo bem?', { titulo: 'Vara', cidade: 'Florianópolis', preco: 70 }), 'Bom dia, tudo bem?', 'sem o instante, fica como foi escrito');
+
+  const a = sorteioFixo('1554048679');
+  const b = sorteioFixo('1554048679');
+  const sa = [a(), a(), a()];
+  assert.deepEqual(sa, [b(), b(), b()]);
+  assert.ok(sa.every((x) => x >= 0 && x < 1));
+  assert.notDeepEqual(sa, [sorteioFixo('1491358316')(), 0, 0]);
+});
+
+test('buscar agora: só as buscas ligadas, e não a que acabou de ser lida', () => {
+  const cfg = normalizarConfig({ buscas: [{ id: 'b1', nome: 'A', url: 'https://www.olx.com.br/estado-sc?q=a' }, { id: 'b2', nome: 'B', url: 'https://www.olx.com.br/estado-sc?q=b' }, { id: 'b3', nome: 'C', url: 'https://www.olx.com.br/estado-sc?q=c', ativa: false }] });
+  const agora = Date.UTC(2026, 11, 1, 17, 0);
+  const r = buscasParaAgora(cfg, { b1: agora - 30 * 60_000, b2: agora - BUSCAR_AGORA_MIN_MS + 1, b3: agora - 60 * 60_000 }, agora);
+  assert.deepEqual(r.liberadas, ['b1']);
+  assert.deepEqual(r.ultimaBuscaEm, { b2: agora - BUSCAR_AGORA_MIN_MS + 1, b3: agora - 60 * 60_000 });
+  const t = proximaTarefa(cfg, [], { ...estadoRoboVazio(), ultimaBuscaEm: r.ultimaBuscaEm }, agora);
+  assert.equal(t.tipo, 'buscar');
+  if (t.tipo === 'buscar') assert.equal(t.buscaId, 'b1', 'a liberada é lida na próxima conversa da extensão');
 });
