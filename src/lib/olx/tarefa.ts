@@ -30,10 +30,12 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
   const fora = foraDoExpediente(agora, cfg.ritmo);
   if (fora) return { tipo: 'nada', motivo: fora, proximaEmSeg: 600 };
 
-  // 1) Envio (ou ensaio, no modo simulado): o que mais importa, e o que mais é limitado pelo ritmo.
+  // 1) Envio: o que mais importa, e o que mais é limitado pelo ritmo. No ensaio o robô só mapeia: busca e filtra, e
+  // os anúncios aprovados ficam na fila, prontos, sem ninguém abrir o chat, até o cliente ligar o envio no painel.
   const fila = leads.filter((l) => l.status === 'fila').sort((a, b) => a.encontradoEm - b.encontradoEm);
   let motivoSemEnvio: string | null = null;
-  if (fila.length > 0) {
+  if (fila.length > 0 && cfg.modoSimulado) motivoSemEnvio = `ensaio: ${fila.length} ${fila.length === 1 ? 'anúncio pronto' : 'anúncios prontos'} para enviar`;
+  else if (fila.length > 0) {
     const d = podeEnviar(agora, cfg.ritmo, estado.envios, estado.proximoEnvioApos);
     if (d.ok) {
       const lead = fila[0];
@@ -48,7 +50,8 @@ export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, ag
           anuncioUrl: lead.url,
           // {cidade} é só a cidade: o card traz "Joinville, Centro" e o bairro na mensagem soa robótico.
           texto: renderizar(tpl, { titulo: lead.titulo, cidade: (lead.cidade.split(',')[0] ?? '').trim(), preco: lead.preco }, sorteio),
-          simular: cfg.modoSimulado,
+          // A extensão ainda sabe só digitar sem enviar (o ensaio antigo); o servidor não pede mais isso.
+          simular: false,
           exigirParticular: busca?.regras.apenasParticular === true,
         };
       }

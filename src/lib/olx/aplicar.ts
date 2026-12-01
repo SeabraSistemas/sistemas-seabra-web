@@ -77,7 +77,10 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
     clienteId,
     (leads) => ({
       leads: leads.map((l) => {
-        if (l.id !== r.leadId || l.status !== 'fila') return l;
+        // Mensagem que saiu de verdade fica registrada mesmo se o lead virou ignorado no meio do envio (regras
+        // trocadas naquele minuto): senão ele voltaria para a fila numa releitura e o vendedor receberia duas vezes.
+        const saiu = r.ok && !r.simulado && l.status === 'ignorado';
+        if (l.id !== r.leadId || (l.status !== 'fila' && !saiu)) return l;
         if (r.ok) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: r.texto ?? null, real: !r.simulado, tentativas: l.tentativas + 1, motivo: r.simulado ? 'ensaio: não apertei enviar' : null };
         const falhas = l.tentativas + 1;
         const status = r.definitivo ? ('descartado' as const) : falhas >= 2 ? ('erro' as const) : ('fila' as const);

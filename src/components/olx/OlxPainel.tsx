@@ -54,7 +54,7 @@ const CAB = { 'Content-Type': 'application/json', 'x-olx': '1' };
 const ABAS = ['Resultados', 'O que buscar', 'Mensagem e horários', 'Extensão', 'Minha conta'] as const;
 type Aba = (typeof ABAS)[number];
 
-const ROTULO: Record<StatusLead, string> = { fila: 'Na fila', enviado: 'Enviado', respondeu: 'Respondeu', descartado: 'Descartado', ignorado: 'Ignorado', erro: 'Erro' };
+const ROTULO: Record<StatusLead, string> = { fila: 'Pronto para enviar', enviado: 'Enviado', respondeu: 'Respondeu', descartado: 'Descartado', ignorado: 'Ignorado', erro: 'Erro' };
 const COR: Record<StatusLead, string> = {
   fila: 'bg-sky-500/15 text-sky-300',
   enviado: 'bg-amber-500/15 text-amber-300',
@@ -460,7 +460,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const { estado, cliente } = dados;
   const inicioHoje = new Date(new Date(dados.agora).setHours(0, 0, 0, 0)).getTime();
   const hoje = estado.envios.filter((e) => e >= inicioHoje).length;
-  const modo = cfg.pausado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio' : 'Enviando de verdade';
+  const modo = cfg.pausado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio (só mapeia)' : 'Enviando';
   const extensaoViva = estado.extensaoVistaEm != null && dados.agora - estado.extensaoVistaEm < 5 * 60_000;
   const extensaoVelha = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO);
 
@@ -566,7 +566,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
 
       {aba === 'Resultados' && <Resultados dados={dados} mudarLead={mudarLead} />}
       {aba === 'O que buscar' && <Buscas cfg={cfg} mexer={mexer} />}
-      {aba === 'Mensagem e horários' && <MensagemRitmo cfg={cfg} mexer={mexer} salvarAgora={salvar} />}
+      {aba === 'Mensagem e horários' && <MensagemRitmo cfg={cfg} prontos={dados.resumo.porStatus.fila} mexer={mexer} salvarAgora={salvar} />}
       {aba === 'Extensão' && <Extensao dados={dados} viva={extensaoViva} />}
       {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} api={api} recarregar={carregar} />}
 
@@ -602,8 +602,8 @@ function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; ir
   const passos: { feito: boolean; titulo: string; aba: Aba }[] = [
     { feito: dados.cliente.extensaoPareada, titulo: `Entrar na extensão do Chrome com este e-mail (${dados.cliente.email})`, aba: 'Extensão' },
     { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (o produto, o estado, o preço)', aba: 'O que buscar' },
-    { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só digita)', aba: 'Resultados' },
-    { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e horários' },
+    { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só mapeia, não envia)', aba: 'Resultados' },
+    { feito: !cfg.modoSimulado, titulo: 'Conferir o que o ensaio mapeou e ligar o envio', aba: 'Mensagem e horários' },
     ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
   ];
   if (passos.every((p) => p.feito)) return null;
@@ -643,7 +643,7 @@ function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; ir
   );
 }
 
-type Visao = 'enviadas' | 'responderam' | 'aguardando' | 'semResposta' | 'fila' | 'ensaio' | 'ignorados' | 'erros' | 'todos';
+type Visao = 'enviadas' | 'responderam' | 'aguardando' | 'semResposta' | 'fila' | 'ignorados' | 'erros' | 'todos';
 
 /** Cada recorte da lista. Os de envio ordenam pela hora do envio; os outros, pela hora em que o anúncio foi achado. */
 const VISOES: Record<Visao, { rotulo: string; de: (l: Lead) => boolean; porEnvio: boolean }> = {
@@ -651,8 +651,7 @@ const VISOES: Record<Visao, { rotulo: string; de: (l: Lead) => boolean; porEnvio
   responderam: { rotulo: 'Responderam', de: (l) => l.real && l.status === 'respondeu', porEnvio: true },
   aguardando: { rotulo: 'Aguardando resposta', de: (l) => l.real && l.status === 'enviado', porEnvio: true },
   semResposta: { rotulo: 'Sem resposta', de: (l) => l.real && l.enviadoEm != null && l.status === 'descartado', porEnvio: true },
-  fila: { rotulo: 'Na fila', de: (l) => l.status === 'fila', porEnvio: false },
-  ensaio: { rotulo: 'Ensaio (não enviadas)', de: (l) => !l.real && l.enviadoEm != null && l.status === 'enviado', porEnvio: true },
+  fila: { rotulo: 'Prontos para enviar', de: (l) => l.status === 'fila', porEnvio: false },
   ignorados: { rotulo: 'Ignorados', de: (l) => l.status === 'ignorado', porEnvio: false },
   erros: { rotulo: 'Erros', de: (l) => l.status === 'erro', porEnvio: false },
   todos: { rotulo: 'Todos', de: () => true, porEnvio: false },
@@ -660,7 +659,7 @@ const VISOES: Record<Visao, { rotulo: string; de: (l: Lead) => boolean; porEnvio
 
 function situacao(l: Lead, agora: number): string {
   if (l.status === 'respondeu') return `Respondeu ${dataHora(l.respondeuEm)}`.trim();
-  if (l.status === 'enviado' && !l.real) return 'Ensaio: digitada, não enviada';
+  if (l.status === 'enviado' && !l.real) return 'Ensaio antigo: digitada, não enviada';
   if (l.status === 'enviado') {
     const dias = l.enviadoEm == null ? 0 : Math.floor((agora - l.enviadoEm) / 86_400_000);
     return dias >= 1 ? `Aguardando há ${dias} ${dias === 1 ? 'dia' : 'dias'}` : 'Aguardando resposta';
@@ -712,7 +711,8 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
     n.todos = Object.values(r.porStatus).reduce((a, b) => a + b, 0);
     return n;
   }, [leads, r]);
-  const [visao, setVisao] = useState<Visao>(() => (conta.enviadas > 0 ? 'enviadas' : 'todos'));
+  const [visao, setVisao] = useState<Visao>(() => (conta.enviadas > 0 ? 'enviadas' : conta.fila > 0 ? 'fila' : 'todos'));
+  const cfg = dados.config;
   const [busca, setBusca] = useState('');
   const [limite, setLimite] = useState(100);
   const v = VISOES[visao];
@@ -730,10 +730,22 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
 
   return (
     <section className="space-y-4">
+      {cfg.modoSimulado && (
+        <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-4">
+          <button type="button" onClick={() => escolher('fila')} className="text-left font-medium text-sky-200 hover:underline">
+            Ensaio: {conta.fila} {conta.fila === 1 ? 'anúncio pronto' : 'anúncios prontos'} para receber a mensagem
+          </button>
+          <p className={cn(texto, 'mt-1')}>
+            Nada foi enviado. A cada {cfg.monitoramento.buscarACadaMin} minutos o robô refaz as buscas e junta aqui os anúncios que passam nas suas regras, sem abrir o chat de ninguém.
+            Para começar, abra Mensagem e horários e clique em Enviar: ele manda para eles um por um, no ritmo configurado (até {cfg.ritmo.maxPorDia} por dia), e para os novos que forem
+            aparecendo.
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {(
           [
-            ['enviadas', '', 'de verdade, pela sua conta'],
+            ['enviadas', '', 'pela sua conta da OLX'],
             ['responderam', 'text-emerald-300', r.taxaResposta == null ? 'taxa de resposta —' : `taxa de resposta ${Math.round(r.taxaResposta * 100)}%`],
             ['aguardando', 'text-amber-300', `o robô olha o chat por até ${dados.config.monitoramento.diasMonitorar} dias`],
             ['semResposta', 'text-zinc-300', 'passou do prazo ou você descartou'],
@@ -743,7 +755,7 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {(['fila', 'ensaio', 'ignorados', 'erros', 'todos'] as Visao[]).map((x) => (
+        {(['fila', 'ignorados', 'erros', 'todos'] as Visao[]).map((x) => (
           <button key={x} onClick={() => escolher(x)} className={cn('rounded-full border px-3 py-1', visao === x ? 'border-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
             {VISOES[x].rotulo} <span className="tabular-nums">{conta[x]}</span>
           </button>
@@ -1243,12 +1255,13 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
   );
 }
 
-function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c: Config) => Config) => void; salvarAgora: (c: Config) => void }) {
+function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; prontos: number; mexer: (f: (c: Config) => Config) => void; salvarAgora: (c: Config) => void }) {
   const r = cfg.ritmo;
   const setR = (p: Partial<Config['ritmo']>) => mexer((c) => ({ ...c, ritmo: { ...c.ritmo, ...p } }));
 
   function trocarModo(simulado: boolean) {
-    if (!simulado && !window.confirm('Sair do ensaio: a extensão vai ENVIAR mensagens de verdade pela conta da OLX logada no seu Chrome, dentro do ritmo configurado. Continuar?')) return;
+    const aviso = `Ligar o envio: a extensão vai mandar a mensagem pela conta da OLX logada no seu Chrome para ${prontos === 1 ? 'o anúncio pronto' : `os ${prontos} anúncios prontos`} e para os novos que aparecerem, um por um, no ritmo configurado (até ${r.maxPorDia} por dia). Continuar?`;
+    if (!simulado && !window.confirm(aviso)) return;
     const n = { ...cfg, modoSimulado: simulado };
     mexer(() => n);
     salvarAgora(n);
@@ -1319,12 +1332,13 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
       <div className={cn('space-y-2 rounded-lg border p-4', cfg.modoSimulado ? 'border-sky-500/40' : 'border-red-500/50')}>
         <h2 className="font-medium">Modo de envio</h2>
         <p className={texto}>
-          No ensaio a extensão busca, filtra e DIGITA a mensagem na caixa do chat, mas não aperta “enviar”: o anúncio aparece nos resultados marcado como ensaio. Passe para o envio real
-          só depois de ver o ensaio funcionando na sua tela.
+          No ensaio o robô busca e filtra e só mapeia: junta em Resultados, como “Prontos para enviar”, os anúncios que passam nas suas regras, sem abrir o chat de ninguém. Hoje são{' '}
+          {prontos}. Confira a lista, descarte o que não quiser e clique em Enviar: a partir daí ele manda para eles um por um, no ritmo acima, e para os novos que forem aparecendo.
+          Se voltar para o ensaio, os envios param na hora.
         </p>
-        <div className="flex gap-2">
-          <Button variant={cfg.modoSimulado ? 'default' : 'outline'} onClick={() => trocarModo(true)}>Ensaio (não envia)</Button>
-          <Button variant={!cfg.modoSimulado ? 'destructive' : 'outline'} onClick={() => trocarModo(false)}>Enviar de verdade</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant={cfg.modoSimulado ? 'default' : 'outline'} onClick={() => trocarModo(true)}>Ensaio (mapeia, não envia)</Button>
+          <Button variant={!cfg.modoSimulado ? 'destructive' : 'outline'} onClick={() => trocarModo(false)}>Enviar</Button>
         </div>
       </div>
     </section>

@@ -9,7 +9,7 @@ import { avisoRelato } from '@/lib/olx/telegram';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
-import { buscasComRegrasNovas, esquecerIgnorados, expirarSemResposta, podarLeads, resumo } from '@/lib/olx/funil';
+import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { escolherTemplate, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
@@ -198,10 +198,18 @@ test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', ()
   assert.deepEqual(proximaTarefa({ ...cfg, pausado: true }, [fila], est, AGORA).tipo, 'nada');
   assert.equal(proximaTarefa(cfg, [fila], { ...est, pausadoAte: AGORA + 1 }, AGORA).tipo, 'nada');
 
-  const t = proximaTarefa(cfg, [fila], est, AGORA, () => 0);
+  // ensaio só mapeia: com anúncio pronto e ritmo livre, o robô não abre chat nenhum (cai para a busca vencida)
+  assert.equal(cfg.modoSimulado, true);
+  const mapa = proximaTarefa(cfg, [fila], est, AGORA, () => 0);
+  assert.equal(mapa.tipo, 'buscar', 'no ensaio não há tarefa de envio');
+  const quieto = proximaTarefa(cfg, [fila], { ...est, ultimaBuscaEm: { b1: AGORA } }, AGORA);
+  assert.equal(quieto.tipo, 'nada');
+  if (quieto.tipo === 'nada') assert.match(quieto.motivo, /ensaio: 1 anúncio pronto/);
+
+  const t = proximaTarefa({ ...cfg, modoSimulado: false }, [fila], est, AGORA, () => 0);
   assert.equal(t.tipo, 'enviar');
   if (t.tipo === 'enviar') {
-    assert.equal(t.simular, true, 'modo simulado vira ensaio');
+    assert.equal(t.simular, false, 'envio ligado: a extensão aperta enviar');
     assert.equal(t.chatUrl, 'https://chat.olx.com.br/?list-id=111111');
     assert.match(t.texto, /Olá/);
     assert.ok(!t.texto.includes('['), 'variações já sorteadas');
@@ -255,6 +263,13 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.equal(l.real, false);
   assert.equal((await a.lerEstadoRobo(C)).envios.length, 0, 'ensaio não conta no teto de envios reais');
   assert.ok((await a.lerEstadoRobo(C)).proximoEnvioApos > AGORA, 'mas respeita o intervalo');
+
+  // regras trocadas no minuto do envio: o lead virou ignorado, mas a mensagem saiu e fica registrada (não manda de novo)
+  await ap.aplicarEnvio(C, { leadId: '1000002', ok: false, simulado: false, motivo: 'x' }, AGORA, () => 0);
+  assert.equal((await a.lerLeads(C)).find((x) => x.id === '1000002')!.status, 'ignorado', 'falha não mexe no ignorado');
+  await ap.aplicarEnvio(C, { leadId: '1000002', ok: true, simulado: false, texto: 'msg' }, AGORA, () => 0);
+  const saiu = (await a.lerLeads(C)).find((x) => x.id === '1000002')!;
+  assert.deepEqual([saiu.status, saiu.real], ['enviado', true]);
 
   await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, real: true, mensagem: MSG } : x)), resultado: null }));
   const m = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: `Super Auto\n09:40\nPode vir ver sim\nVocê\n09:12\n${MSG}` }], AGORA + 3_600_000);
@@ -736,16 +751,34 @@ test('ponte: o painel conecta a extensão de um cliente sem outra extensão trab
   assert.deepEqual(decidirPonte({ papel: 'admin', extTokenHash: null }, { extensaoVistaEm: null }, agora), { conectar: false, motivo: 'admin' });
 });
 
-test('regras da busca mudaram: os ignorados dela são esquecidos para a próxima leitura reavaliar com o card inteiro', () => {
-  const base = normalizarConfig({ buscas: [{ id: 'b1', nome: 'Vara', url: 'https://www.olx.com.br/estado-sc?q=vara', regras: { palavrasObrigatorias: ['Vara', 'Vara de pesca'] } }, { id: 'b2', nome: 'Outra', url: 'https://www.olx.com.br/estado-sc?q=molinete' }] });
-  const nova = normalizarConfig({ ...base, buscas: base.buscas.map((b) => (b.id === 'b1' ? { ...b, regras: { ...b.regras, palavrasObrigatorias: ['Vara'] } } : b)) });
+test('regras da busca mudaram: ignorados são relidos, prontos que não passam viram ignorados, enviados não mudam', () => {
+  const base = normalizarConfig({ buscas: [{ id: 'b1', nome: 'Vara', url: 'https://www.olx.com.br/estado-sc?q=vara', regras: { palavrasObrigatorias: ['Vara'] } }, { id: 'b2', nome: 'Outra', url: 'https://www.olx.com.br/estado-sc?q=molinete' }] });
+  const nova = normalizarConfig({ ...base, buscas: base.buscas.map((b) => (b.id === 'b1' ? { ...b, regras: { ...b.regras, palavrasObrigatorias: ['Vara de pesca'], idadeMaxDias: 30 } } : b)) });
   assert.deepEqual(buscasComRegrasNovas(base, nova), ['b1']);
   assert.deepEqual(buscasComRegrasNovas(base, normalizarConfig(JSON.parse(JSON.stringify(base)))), []);
-  const lead = (id: string, buscaId: string, status: Lead['status'], enviadoEm: number | null = null): Lead => ({ id, url: `https://sc.olx.com.br/x-${id}`, titulo: 't', preco: 70, cidade: 'Florianópolis', buscaId, status, motivo: null, encontradoEm: 1, enviadoEm, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
-  const leads = [lead('1', 'b1', 'ignorado'), lead('2', 'b1', 'fila'), lead('3', 'b2', 'ignorado'), lead('4', 'b1', 'enviado', 5)];
-  const r = esquecerIgnorados(leads, ['b1']);
-  assert.equal(r.esquecidos, 1);
-  assert.deepEqual(r.leads.map((l) => l.id), ['2', '3', '4']);
+  const lead = (id: string, buscaId: string, status: Lead['status'], titulo: string, extra: Partial<Lead> = {}): Lead => ({ id, url: `https://sc.olx.com.br/x-${id}`, titulo, preco: 70, cidade: 'Florianópolis', buscaId, status, motivo: null, encontradoEm: 1, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false, ...extra });
+  const leads = [
+    lead('1', 'b1', 'ignorado', 'Kit de pesca'),
+    lead('2', 'b1', 'fila', 'Vara de pesca telescópica'),
+    lead('3', 'b1', 'fila', 'Vara para Molinete Voxxi'),
+    lead('4', 'b1', 'enviado', 'Vara para carretilha', { enviadoEm: 5, mensagem: 'Oi', motivo: 'ensaio: não apertei enviar' }),
+    lead('5', 'b1', 'enviado', 'Vara para molinete', { enviadoEm: 5, real: true }),
+    lead('6', 'b2', 'ignorado', 'Molinete'),
+    lead('7', 'b1', 'enviado', 'Vara de pesca 2,10 m', { enviadoEm: 5, mensagem: 'Oi', motivo: 'ensaio: não apertei enviar' }),
+  ];
+  const r = reavaliarComRegrasNovas(leads, nova.buscas.filter((b) => b.id === 'b1'), Date.UTC(2026, 11, 1));
+  assert.equal(r.esquecidos, 1, 'só o ignorado da busca mudada é esquecido');
+  assert.equal(r.barrados, 2);
+  const por = new Map(r.leads.map((l) => [l.id, l]));
+  assert.deepEqual([...por.keys()], ['2', '3', '4', '5', '6', '7']);
+  assert.equal(por.get('2')?.status, 'fila', 'passa no título; a idade (que o lead não guarda) não barra aqui');
+  assert.equal(por.get('3')?.status, 'ignorado');
+  assert.equal(por.get('3')?.motivo, 'falta "Vara de pesca" no título');
+  assert.equal(por.get('4')?.status, 'ignorado', 'ensaio antigo que não passa');
+  assert.equal(por.get('4')?.enviadoEm, null);
+  assert.equal(por.get('5')?.status, 'enviado', 'mensagem real nunca é mexida');
+  assert.equal(por.get('6')?.status, 'ignorado', 'outra busca fica como está');
+  assert.deepEqual({ s: por.get('7')?.status, e: por.get('7')?.enviadoEm, m: por.get('7')?.mensagem }, { s: 'fila', e: null, m: null }, 'ensaio antigo que passa volta a ser pronto');
 });
 
 test('card de produto com a data "18 de nov, 10:53" (lido na busca de vara de pesca em 01/12/2026)', () => {

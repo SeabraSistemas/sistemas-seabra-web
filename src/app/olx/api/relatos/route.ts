@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     const [config, estado] = await Promise.all([lerConfig(dono.id), lerEstadoRobo(dono.id)]);
     const contextoFinal: Record<string, string> = {
       ...lido.contexto,
-      modo: config.pausado ? 'pausado' : config.modoSimulado ? 'ensaio' : 'envio de verdade',
+      modo: config.pausado ? 'pausado' : config.modoSimulado ? 'ensaio (só mapeia)' : 'enviando',
       extensao: dono.extTokenHash ? `conectada, versão ${estado.extensaoVersao ?? '?'}` : 'não conectada',
       extensaoVista: quando(estado.extensaoVistaEm),
       olx: estado.sessao,
