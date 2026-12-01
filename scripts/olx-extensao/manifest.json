@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Prospecção Seabra para OLX",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Acha anúncios na OLX como você configurou no painel, manda a sua primeira mensagem no ritmo de uma pessoa e avisa quem respondeu.",
   "homepage_url": "https://www.sistemaseabra.com.br/olx",
   "permissions": [

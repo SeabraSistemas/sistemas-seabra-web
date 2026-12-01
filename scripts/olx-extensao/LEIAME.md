@@ -22,6 +22,10 @@ CAPTCHA/verificação, a extensão avisa e o site pausa por 6 horas. Não existe
 
 Entrar em outro Chrome troca o código e desliga o anterior (um robô por conta).
 
+**Celular Android (0.3.2+):** Vivaldi 8.2 ou mais novo, com "Versão para computador" ligada, `vivaldi://extensions` →
+Modo do desenvolvedor → Carregar sem compactação → a pasta. Lá não há janela separada: cada tarefa abre numa aba em
+primeiro plano (aba de fundo fica congelada no Android) e fecha no fim; a notificação, se não existir, é pulada.
+
 ## Publicar versão nova (eu)
 
 1. Editar os arquivos e subir `version` no `manifest.json`.

@@ -1481,6 +1481,21 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
       ) : (
         <InstalacaoManual email={cliente.email} />
       )}
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">No celular Android (Vivaldi)</summary>
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5">
+          <li>Instale o <strong>Vivaldi</strong> pela Play Store.</li>
+          <li>No menu do Vivaldi, ligue <strong>Versão para computador</strong> (Desktop site).</li>
+          <li>Abra este painel no Vivaldi, baixe a extensão e extraia o .zip no app Arquivos: sai a pasta <strong>prospeccao-olx</strong>.</li>
+          <li>
+            Abra <code className="rounded bg-muted px-1">vivaldi://extensions</code>, ligue o <strong>Modo do desenvolvedor</strong>, toque em <strong>Carregar sem compactação</strong> e
+            escolha a pasta <strong>prospeccao-olx</strong>.
+          </li>
+          <li>Recarregue este painel no Vivaldi. Se a extensão não entrar sozinha, toque no ícone dela e entre com o e-mail e a senha deste painel.</li>
+          <li>Entre na sua conta da OLX no Vivaldi.</li>
+          <li>Deixe o celular na tomada, com o Vivaldi aberto na tela e sem economia de bateria para ele.</li>
+        </ol>
+      </details>
       <div className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-3">
         <div>Pareada: <strong>{cliente.extensaoPareada ? 'sim' : 'ainda não'}</strong></div>
         <div>Última conversa: <strong>{estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}</strong> {viva && <span className="text-emerald-300">(ligada)</span>}</div>

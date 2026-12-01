@@ -39,20 +39,33 @@ async function api(caminho, opcoes = {}) {
 const enviarResultado = (corpo) => api('resultado', { method: 'POST', body: JSON.stringify(corpo) });
 
 function avisar(titulo, mensagem, fixo = false) {
-  chrome.notifications.create({ type: 'basic', iconUrl: 'icone-128.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 });
+  // No celular (Vivaldi no Android) a notificação pode não existir: o aviso fica só no painel.
+  try {
+    chrome.notifications?.create({ type: 'basic', iconUrl: 'icone-128.png', title: titulo, message: mensagem, requireInteraction: fixo, priority: 2 })?.catch?.(() => {});
+  } catch {}
 }
+
+/**
+ * Celular Android (Vivaldi): não há janela separada, e aba em segundo plano no Android fica congelada. Lá a tarefa
+ * abre numa aba em primeiro plano, fechada no fim: o celular fica dedicado ao robô.
+ */
+const NO_CELULAR = /Android/i.test(navigator.userAgent) || typeof chrome.windows?.create !== 'function';
 
 /**
  * Janela de trabalho: UMA por tarefa (busca, envio ou conferência do chat), aberta sem foco — não rouba o
  * teclado nem traz o Chrome para a frente de quem está trabalhando no computador — e fechada no fim da
  * tarefa. Cada página da tarefa abre nessa mesma janela. Continua sendo uma janela de verdade (não uma aba
- * escondida), com a faixa azul e o botão Parar à vista para quem quiser olhar.
+ * escondida), com a faixa azul e o botão Parar à vista para quem quiser olhar. No celular, uma aba (NO_CELULAR).
  */
-let janela = null; // { id, tabId }
+let janela = null; // { id, tabId, aba }
 
 async function abrirJanela(url) {
-  const w = await chrome.windows.create({ url, type: 'popup', width: 520, height: 820, focused: false });
-  janela = { id: w.id, tabId: w.tabs[0].id };
+  const w = NO_CELULAR ? null : await chrome.windows.create({ url, type: 'popup', width: 520, height: 820, focused: false }).catch(() => null);
+  if (w?.tabs?.[0]) janela = { id: w.id, tabId: w.tabs[0].id, aba: false };
+  else {
+    const t = await chrome.tabs.create({ url, active: true });
+    janela = { id: null, tabId: t.id, aba: true };
+  }
   await new Promise((resolve, reject) => {
     const limite = setTimeout(() => { chrome.tabs.onUpdated.removeListener(ouvinte); reject(new Error('a página demorou para carregar')); }, 45000);
     const ouvinte = (id, info) => {
@@ -88,7 +101,8 @@ async function comJanela(url, trabalho) {
 }
 
 async function fecharJanela() {
-  if (janela) await chrome.windows.remove(janela.id).catch(() => {});
+  if (janela?.aba) await chrome.tabs.remove(janela.tabId).catch(() => {});
+  else if (janela) await chrome.windows.remove(janela.id).catch(() => {});
   janela = null;
 }
 
