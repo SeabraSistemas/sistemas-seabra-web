@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Bell, Check, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, LogOut, MessageCircle, Moon, Pause, Play, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { CATEGORIAS, descreverBusca, montarUrlBusca, UFS } from '@/lib/olx/busca-url';
+import { CATEGORIAS, descreverBusca, filtrosVazios, montarUrlsBusca, NEGOCIOS, TIPOS_IMOVEL, UFS } from '@/lib/olx/busca-url';
+import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
 import { ARQUIVO_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
-import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type Lead, type StatusLead } from '@/lib/olx/tipos';
+import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
 interface Telegram {
@@ -34,7 +35,7 @@ interface Dados {
 }
 
 const CAB = { 'Content-Type': 'application/json', 'x-olx': '1' };
-const ABAS = ['Resultados', 'O que buscar', 'Mensagem e ritmo', 'Extensão', 'Minha conta'] as const;
+const ABAS = ['Resultados', 'O que buscar', 'Mensagem e horários', 'Extensão', 'Minha conta'] as const;
 type Aba = (typeof ABAS)[number];
 
 const ROTULO: Record<StatusLead, string> = { fila: 'Na fila', enviado: 'Enviado', respondeu: 'Respondeu', descartado: 'Descartado', ignorado: 'Ignorado', erro: 'Erro' };
@@ -213,11 +214,11 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
 
       {aba === 'Resultados' && <Resultados dados={dados} mudarLead={mudarLead} />}
       {aba === 'O que buscar' && <Buscas cfg={cfg} mexer={mexer} />}
-      {aba === 'Mensagem e ritmo' && <MensagemRitmo cfg={cfg} mexer={mexer} salvarAgora={salvar} />}
+      {aba === 'Mensagem e horários' && <MensagemRitmo cfg={cfg} mexer={mexer} salvarAgora={salvar} />}
       {aba === 'Extensão' && <Extensao dados={dados} viva={extensaoViva} />}
       {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} api={api} recarregar={carregar} />}
 
-      {sujo && (aba === 'O que buscar' || aba === 'Mensagem e ritmo') && (
+      {sujo && (aba === 'O que buscar' || aba === 'Mensagem e horários') && (
         <div className="sticky bottom-4 flex items-center justify-between rounded-lg border border-border bg-card p-3 shadow-lg">
           <span className="text-sm text-muted-foreground">Alterações ainda não salvas.</span>
           <Button onClick={() => salvar()}>
@@ -234,7 +235,7 @@ function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; ir
     { feito: dados.cliente.extensaoPareada, titulo: 'Instalar a extensão no Chrome e entrar com este e-mail', aba: 'Extensão' },
     { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (o produto, o estado, o preço)', aba: 'O que buscar' },
     { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só digita)', aba: 'Resultados' },
-    { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e ritmo' },
+    { feito: !cfg.modoSimulado, titulo: 'Conferir o ensaio e passar para o envio de verdade', aba: 'Mensagem e horários' },
     ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
   ];
   if (passos.every((p) => p.feito)) return null;
@@ -437,19 +438,194 @@ function Resultados({ dados, mudarLead }: { dados: Dados; mudarLead: (id: string
   );
 }
 
+type Municipios = Record<string, string[]>;
+let municipiosCache: Promise<Municipios> | null = null;
+/** Lista do IBGE (public/olx/municipios.json, 84 KB), baixada uma vez só quando alguém abre o seletor. */
+const carregarMunicipios = () => (municipiosCache ??= fetch('/olx/municipios.json').then((r) => (r.ok ? (r.json() as Promise<Municipios>) : {})));
+const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+/** Estados (um ou vários) e, se quiser, municípios desses estados. */
+function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
+  const [lista, setLista] = useState<Municipios | null>(null);
+  const [texto, setTexto] = useState('');
+  useEffect(() => {
+    let vivo = true;
+    carregarMunicipios().then((l) => vivo && setLista(l));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  const chaveUfs = m.ufs.join(',');
+  const opcoes = useMemo(() => {
+    const ufs = chaveUfs ? chaveUfs.split(',') : Object.keys(lista ?? {});
+    return ufs.flatMap((uf) => (lista?.[uf] ?? []).map((nome) => ({ uf, nome, rotulo: `${nome} — ${uf.toUpperCase()}` })));
+  }, [lista, chaveUfs]);
+  const trocarUf = (uf: string) =>
+    m.ufs.includes(uf) ? mudar({ ufs: m.ufs.filter((x) => x !== uf), municipios: m.municipios.filter((x) => x.uf !== uf) }) : mudar({ ufs: [...m.ufs, uf] });
+  function adicionar(valor: string) {
+    const v = semAcento(valor);
+    const achado = opcoes.find((o) => semAcento(o.rotulo) === v) ?? (opcoes.filter((o) => semAcento(o.nome) === v).length === 1 ? opcoes.find((o) => semAcento(o.nome) === v) : undefined);
+    if (!achado) return false;
+    if (!m.municipios.some((x) => x.uf === achado.uf && x.nome === achado.nome)) {
+      mudar({ municipios: [...m.municipios, { uf: achado.uf, nome: achado.nome }], ufs: m.ufs.includes(achado.uf) ? m.ufs : [...m.ufs, achado.uf] });
+    }
+    setTexto('');
+    return true;
+  }
+  const idLista = useId();
+
+  return (
+    <div className="space-y-3 rounded-md bg-muted/30 p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Onde buscar</span>
+        <span className="text-xs text-muted-foreground">
+          {m.ufs.length === 0 ? 'Brasil inteiro' : `${m.ufs.length} ${m.ufs.length === 1 ? 'estado' : 'estados'}`}
+          {m.municipios.length > 0 && ` · ${m.municipios.length} ${m.municipios.length === 1 ? 'município' : 'municípios'}`}
+          {m.ufs.length > 0 && (
+            <button className="ml-2 underline" onClick={() => mudar({ ufs: [], municipios: [] })}>
+              limpar
+            </button>
+          )}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {UFS.map((u) => (
+          <button
+            key={u.uf}
+            title={u.nome}
+            onClick={() => trocarUf(u.uf)}
+            className={cn('h-8 w-10 rounded-md border text-xs font-medium', m.ufs.includes(u.uf) ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:text-foreground')}
+          >
+            {u.uf.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <Rotulo texto="Municípios (opcional)" dica={m.municipios.length === 0 ? 'Sem município, vale o estado inteiro. Escreva o nome e escolha na lista; dá para pôr vários.' : 'Só entram anúncios destes municípios.'}>
+        <input
+          className={campo}
+          list={idLista}
+          value={texto}
+          placeholder={lista ? 'Ex.: Joinville' : 'Carregando a lista de municípios…'}
+          disabled={!lista}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            if (opcoes.some((o) => o.rotulo === e.target.value)) adicionar(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              adicionar(texto);
+            }
+          }}
+        />
+        <datalist id={idLista}>
+          {texto.trim().length >= 2 && opcoes.filter((o) => semAcento(o.nome).startsWith(semAcento(texto))).slice(0, 40).map((o) => <option key={o.rotulo} value={o.rotulo} />)}
+        </datalist>
+      </Rotulo>
+      {m.municipios.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {m.municipios.map((x) => (
+            <span key={`${x.uf}-${x.nome}`} className="inline-flex items-center gap-1 rounded-full bg-background px-2.5 py-1 text-xs">
+              {x.nome} — {x.uf.toUpperCase()}
+              <button aria-label={`Tirar ${x.nome}`} className="text-muted-foreground hover:text-foreground" onClick={() => mudar({ municipios: m.municipios.filter((y) => !(y.uf === x.uf && y.nome === x.nome)) })}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Categoria e o que buscar nela: marca e modelo (carros), venda ou aluguel e tipo (imóveis), palavra-chave. */
+function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
+  const marca = m.categoria === 'carros' ? marcaPorSlug(m.marca) : null;
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Rotulo texto="Categoria">
+        <select className={campo} value={m.categoria} onChange={(e) => mudar({ categoria: e.target.value as CategoriaOlx, marca: null, modelo: null })}>
+          {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
+        </select>
+      </Rotulo>
+
+      {m.categoria === 'carros' && (
+        <>
+          <Rotulo texto="Marca">
+            <select className={campo} value={m.marca ?? ''} onChange={(e) => mudar({ marca: e.target.value || null, modelo: null })}>
+              <option value="">Todas as marcas</option>
+              {MARCAS_CARRO.map((x) => <option key={x.slug} value={x.slug}>{x.nome}</option>)}
+            </select>
+          </Rotulo>
+          {marca && marca.modelos.length > 0 ? (
+            <Rotulo texto="Modelo">
+              <select className={campo} value={m.modelo ?? ''} onChange={(e) => mudar({ modelo: e.target.value || null })}>
+                <option value="">Todos os modelos</option>
+                {marca.modelos.map((x) => <option key={x.slug} value={x.slug}>{x.nome}</option>)}
+              </select>
+            </Rotulo>
+          ) : (
+            <Rotulo texto="Modelo (opcional)" dica={marca ? 'Escreva o modelo: ele vai na busca da OLX.' : 'Escolha a marca para ver os modelos, ou escreva aqui.'}>
+              <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} placeholder="Ex.: hilux srx" />
+            </Rotulo>
+          )}
+        </>
+      )}
+
+      {m.categoria === 'imoveis' && (
+        <>
+          <Rotulo texto="Negócio">
+            <div className="flex gap-1">
+              {(Object.keys(NEGOCIOS) as (keyof typeof NEGOCIOS)[]).map((n) => (
+                <button key={n} onClick={() => mudar({ negocio: n })} className={cn('h-9 flex-1 rounded-md border text-sm', m.negocio === n ? 'border-foreground bg-foreground text-background' : 'border-border')}>
+                  {NEGOCIOS[n]}
+                </button>
+              ))}
+            </div>
+          </Rotulo>
+          <Rotulo texto="Tipo">
+            <select className={campo} value={m.tipoImovel} onChange={(e) => mudar({ tipoImovel: e.target.value as FiltrosBusca['tipoImovel'] })}>
+              {Object.entries(TIPOS_IMOVEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </Rotulo>
+        </>
+      )}
+
+      {(m.categoria !== 'carros' || (marca != null && marca.modelos.length > 0)) && (
+        <Rotulo
+          texto={m.categoria === 'todas' ? 'O que buscar' : 'Palavra-chave (opcional)'}
+          dica={
+            m.categoria === 'todas'
+              ? m.termo.trim()
+                ? 'O que você digitaria na busca da OLX.'
+                : 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.'
+              : m.categoria === 'imoveis'
+                ? 'Ex.: frente mar, piscina, nome do bairro.'
+                : 'Ex.: 4x4, diesel, automático.'
+          }
+        >
+          <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} />
+        </Rotulo>
+      )}
+    </div>
+  );
+}
+
 function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config) => void }) {
   const nova = (): Busca => ({
     id: `busca${Date.now().toString(36)}`,
     nome: 'Nova busca',
     ativa: true,
-    montada: { categoria: 'carros', uf: null, termo: '' },
+    montada: filtrosVazios(),
     url: '',
+    urls: [],
     maxPaginas: 2,
     regras: { ...REGRAS_VAZIAS, apenasParticular: true, idadeMaxDias: 7 },
     mensagens: [],
   });
   const editar = (i: number, f: (b: Busca) => Busca) => mexer((c) => ({ ...c, buscas: c.buscas.map((b, j) => (j === i ? f(b) : b)) }));
   const regra = (i: number, p: Partial<Busca['regras']>) => editar(i, (x) => ({ ...x, regras: { ...x.regras, ...p } }));
+  const filtro = (i: number, p: Partial<FiltrosBusca>) => editar(i, (x) => (x.montada ? { ...x, montada: { ...x.montada, ...p } } : x));
 
   return (
     <section className="space-y-4">
@@ -459,7 +635,8 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
       </p>
       {cfg.buscas.map((b, i) => {
         const m = b.montada;
-        const url = m ? montarUrlBusca(m, b.regras) : b.url;
+        const urls = m ? montarUrlsBusca(m, b.regras) : b.url ? [b.url] : [];
+        const veiculo = !m || CATEGORIAS[m.categoria].temAno;
         return (
           <div key={b.id} className="space-y-4 rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -470,56 +647,54 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
             {m && <p className="text-xs text-muted-foreground">{descreverBusca(m, b.regras)}</p>}
 
             {m ? (
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Rotulo texto="Categoria">
-                  <select className={campo} value={m.categoria} onChange={(e) => editar(i, (x) => ({ ...x, montada: { ...m, categoria: e.target.value as CategoriaOlx } }))}>
-                    {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
-                  </select>
-                </Rotulo>
-                <Rotulo texto="Estado">
-                  <select className={campo} value={m.uf ?? ''} onChange={(e) => editar(i, (x) => ({ ...x, montada: { ...m, uf: e.target.value || null } }))}>
-                    <option value="">Brasil inteiro</option>
-                    {UFS.map((u) => <option key={u.uf} value={u.uf}>{u.nome}</option>)}
-                  </select>
-                </Rotulo>
-                <Rotulo texto={m.categoria === 'todas' ? 'O que buscar' : 'Marca ou modelo (opcional)'} dica={m.categoria === 'todas' && !m.termo.trim() ? 'Em todas as categorias, escreva o produto (vara de pesca, molinete, celular…): sem isso a busca traz de tudo.' : 'O que você digitaria na busca da OLX: hilux, civic, vara de pesca…'}>
-                  <input className={campo} value={m.termo} onChange={(e) => editar(i, (x) => ({ ...x, montada: { ...m, termo: e.target.value } }))} />
-                </Rotulo>
-              </div>
+              <>
+                <OQueBuscar m={m} mudar={(p) => filtro(i, p)} />
+                <OndeBuscar m={m} mudar={(p) => filtro(i, p)} />
+              </>
             ) : (
-              <Rotulo texto="Endereço da busca na OLX" dica={b.url && !/^https:\/\/([a-z0-9-]+\.)*olx\.com\.br\//i.test(b.url) ? 'Precisa ser um endereço da olx.com.br, senão a busca é descartada ao salvar.' : 'Faça a busca no site da OLX com os filtros que quiser e cole aqui o endereço da página.'}>
-                <input className={campo} value={b.url} placeholder="https://www.olx.com.br/autos-e-pecas/…" onChange={(e) => editar(i, (x) => ({ ...x, url: e.target.value }))} />
-              </Rotulo>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <Rotulo texto="Endereço da busca na OLX" dica={b.url && !/^https:\/\/([a-z0-9-]+\.)*olx\.com\.br\//i.test(b.url) ? 'Precisa ser um endereço da olx.com.br, senão a busca é descartada ao salvar.' : 'Faça a busca no site da OLX com os filtros que quiser e cole aqui o endereço da página.'}>
+                    <input className={campo} value={b.url} placeholder="https://www.olx.com.br/autos-e-pecas/…" onChange={(e) => editar(i, (x) => ({ ...x, url: e.target.value }))} />
+                  </Rotulo>
+                </div>
+                <Rotulo texto="Só estas cidades (separe por vírgula)" dica="Vazio = todas."><Virgulas key={b.regras.cidades.join('|')} valor={b.regras.cidades} onChange={(v) => regra(i, { cidades: v })} placeholder="Joinville, Blumenau" /></Rotulo>
+              </div>
             )}
 
             <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <Rotulo texto="Preço mín. (R$)"><Numero valor={b.regras.precoMin} onChange={(n) => regra(i, { precoMin: n })} /></Rotulo>
-              <Rotulo texto="Preço máx. (R$)"><Numero valor={b.regras.precoMax} onChange={(n) => regra(i, { precoMax: n })} /></Rotulo>
-              {m?.categoria !== 'todas' && (
+              <Rotulo texto="Valor de (R$)"><Numero valor={b.regras.precoMin} onChange={(n) => regra(i, { precoMin: n })} /></Rotulo>
+              <Rotulo texto="Valor até (R$)"><Numero valor={b.regras.precoMax} onChange={(n) => regra(i, { precoMax: n })} /></Rotulo>
+              {veiculo && (
                 <>
-                  <Rotulo texto="Ano mín."><Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} /></Rotulo>
-                  <Rotulo texto="Ano máx."><Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} /></Rotulo>
-                  <Rotulo texto="Km máx."><Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} /></Rotulo>
+                  <Rotulo texto="Ano de"><Numero valor={b.regras.anoMin} onChange={(n) => regra(i, { anoMin: n })} placeholder="2018" /></Rotulo>
+                  <Rotulo texto="Ano até"><Numero valor={b.regras.anoMax} onChange={(n) => regra(i, { anoMax: n })} placeholder="2024" /></Rotulo>
+                  <Rotulo texto="Km até"><Numero valor={b.regras.kmMax} onChange={(n) => regra(i, { kmMax: n })} /></Rotulo>
                 </>
               )}
               <Rotulo texto="Publicado há até (dias)"><Numero valor={b.regras.idadeMaxDias} onChange={(n) => regra(i, { idadeMaxDias: n })} /></Rotulo>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Rotulo texto="Só estas cidades (separe por vírgula)" dica="Vazio = o estado inteiro."><Virgulas key={b.regras.cidades.join('|')} valor={b.regras.cidades} onChange={(v) => regra(i, { cidades: v })} placeholder="Joinville, Blumenau" /></Rotulo>
-              <Rotulo texto="Título precisa ter"><Virgulas key={b.regras.palavrasObrigatorias.join('|')} valor={b.regras.palavrasObrigatorias} onChange={(v) => regra(i, { palavrasObrigatorias: v })} placeholder="4x4, diesel" /></Rotulo>
-              <Rotulo texto="Título não pode ter"><Virgulas key={b.regras.palavrasProibidas.join('|')} valor={b.regras.palavrasProibidas} onChange={(v) => regra(i, { palavrasProibidas: v })} placeholder="leilão, sinistro" /></Rotulo>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Rotulo texto="Título precisa ter"><Virgulas key={b.regras.palavrasObrigatorias.join('|')} valor={b.regras.palavrasObrigatorias} onChange={(v) => regra(i, { palavrasObrigatorias: v })} placeholder={veiculo ? '4x4, diesel' : 'suíte, garagem'} /></Rotulo>
+              <Rotulo texto="Título não pode ter"><Virgulas key={b.regras.palavrasProibidas.join('|')} valor={b.regras.palavrasProibidas} onChange={(v) => regra(i, { palavrasProibidas: v })} placeholder={veiculo ? 'leilão, sinistro' : 'permuta, financiado'} /></Rotulo>
             </div>
             <div className="flex flex-wrap gap-5 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.apenasParticular} onChange={(e) => regra(i, { apenasParticular: e.target.checked })} /> Só vendedor particular</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={b.regras.ignorarPatrocinados} onChange={(e) => regra(i, { ignorarPatrocinados: e.target.checked })} /> Ignorar patrocinados</label>
-              <label className="flex items-center gap-2">Páginas por rodada <input type="number" min={1} max={5} className="h-8 w-16 rounded-md border border-border bg-background px-2" value={b.maxPaginas} onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Number(e.target.value) || 1 }))} /></label>
+              <label className="flex items-center gap-2">Páginas por estado em cada rodada <input type="number" min={1} max={5} className="h-8 w-16 rounded-md border border-border bg-background px-2" value={b.maxPaginas} onChange={(e) => editar(i, (x) => ({ ...x, maxPaginas: Number(e.target.value) || 1 }))} /></label>
             </div>
             <Rotulo texto="Mensagem só desta busca (uma por linha; vazio usa a padrão)">
               <textarea className={area} rows={2} value={b.mensagens.join('\n')} onChange={(e) => editar(i, (x) => ({ ...x, mensagens: e.target.value.split('\n') }))} onBlur={() => editar(i, (x) => ({ ...x, mensagens: linhas(x.mensagens.join('\n')) }))} />
             </Rotulo>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              {url ? <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">Ver esta busca na OLX <ExternalLink className="size-3" /></a> : <span />}
-              <button className="underline" onClick={() => editar(i, (x) => (x.montada ? { ...x, url: montarUrlBusca(x.montada, x.regras), montada: null } : { ...x, montada: { categoria: 'carros', uf: null, termo: '' } }))}>
+              <span className="flex flex-wrap gap-3">
+                {urls.slice(0, 6).map((u, k) => (
+                  <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
+                    {urls.length === 1 ? 'Ver esta busca na OLX' : `Ver na OLX: ${(u.match(/estado-([a-z]{2})/)?.[1] ?? `#${k + 1}`).toUpperCase()}`} <ExternalLink className="size-3" />
+                  </a>
+                ))}
+              </span>
+              <button className="underline" onClick={() => editar(i, (x) => (x.montada ? { ...x, url: montarUrlsBusca(x.montada, x.regras)[0], montada: null } : { ...x, montada: filtrosVazios() }))}>
                 {m ? 'Prefiro colar o endereço da OLX' : 'Voltar a montar pelos campos'}
               </button>
             </div>
@@ -561,7 +736,7 @@ function MensagemRitmo({ cfg, mexer, salvarAgora }: { cfg: Config; mexer: (f: (c
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">
-        <h2 className="font-medium">Horário e ritmo</h2>
+        <h2 className="font-medium">Dias e horários de envio</h2>
         <p className={texto}>
           O robô só trabalha em horário de gente: entre {HORA_HUMANA_INICIO}h e {HORA_HUMANA_FIM}h (Brasília), nos dias marcados. Fora disso ele não busca, não envia e não olha o chat; o que aparecer
           fica para o dia seguinte. Dá para encurtar a janela, mas não passar dela.

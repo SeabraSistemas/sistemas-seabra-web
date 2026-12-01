@@ -39,15 +39,35 @@ export interface Regras {
   cidades: string[];
 }
 
-export type CategoriaOlx = 'carros' | 'motos' | 'caminhoes' | 'todas';
+export type CategoriaOlx = 'carros' | 'motos' | 'caminhoes' | 'imoveis' | 'todas';
+export type NegocioImovel = 'venda' | 'aluguel';
+export type TipoImovel = 'apartamentos' | 'casas' | 'todos';
 
-/** Busca montada pelos campos do painel; o endereço da OLX sai daqui (ver busca-url.ts). */
+export interface Municipio {
+  /** Sigla do estado, minúscula. */
+  uf: string;
+  /** Nome como no IBGE ("Balneário Camboriú"). */
+  nome: string;
+}
+
+/** Busca montada pelos campos do painel; os endereços da OLX saem daqui (ver busca-url.ts). */
 export interface FiltrosBusca {
   categoria: CategoriaOlx;
-  /** Sigla do estado (sc, pr…) ou null para o Brasil inteiro. */
-  uf: string | null;
-  /** Marca, modelo ou o que se digitaria na caixa de busca da OLX ("hilux", "civic 2018"). */
+  /** Estados (siglas minúsculas). Vazio = o Brasil inteiro. Um endereço da OLX por estado. */
+  ufs: string[];
+  /**
+   * Municípios escolhidos. A OLX só aceita município com região e sub-região no caminho, então o
+   * estado vai no endereço e o município é conferido por nós na cidade de cada card. Vazio = o estado inteiro.
+   */
+  municipios: Municipio[];
+  /** O que se digitaria na caixa de busca da OLX ("hilux", "vara de pesca", "frente mar"). */
   termo: string;
+  /** Carros: marca e modelo como a OLX escreve no endereço ("toyota", "hilux"). null = todas/todos. */
+  marca: string | null;
+  modelo: string | null;
+  /** Imóveis. */
+  negocio: NegocioImovel;
+  tipoImovel: TipoImovel;
 }
 
 export interface Busca {
@@ -56,8 +76,10 @@ export interface Busca {
   ativa: boolean;
   /** Preenchido quando a busca foi montada pelos campos; null quando o endereço foi colado. */
   montada: FiltrosBusca | null;
-  /** Endereço da busca na OLX (gerado a partir de `montada` ou colado pelo cliente). */
+  /** Primeiro endereço da busca na OLX (gerado a partir de `montada` ou colado pelo cliente). */
   url: string;
+  /** Todos os endereços (um por estado escolhido). Calculado no servidor; colado = só `url`. */
+  urls: string[];
   maxPaginas: number;
   regras: Regras;
   /** Se vazio, usa as mensagens padrão. */

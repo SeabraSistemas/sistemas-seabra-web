@@ -21,15 +21,12 @@ export function aplicarRegras(a: Anuncio, r: Regras, agora: number): Veredito {
     if (r.precoMin != null && a.preco < r.precoMin) return no(`preço abaixo de ${r.precoMin}`);
     if (r.precoMax != null && a.preco > r.precoMax) return no(`preço acima de ${r.precoMax}`);
   }
-  if (r.anoMin != null || r.anoMax != null) {
-    if (a.ano == null) return no('ano não identificado');
+  // Ano e km a OLX já filtra no endereço (rs/re/me): sem ano ou km no card, o anúncio passa.
+  if ((r.anoMin != null || r.anoMax != null) && a.ano != null) {
     if (r.anoMin != null && a.ano < r.anoMin) return no(`ano abaixo de ${r.anoMin}`);
     if (r.anoMax != null && a.ano > r.anoMax) return no(`ano acima de ${r.anoMax}`);
   }
-  if (r.kmMax != null) {
-    if (a.km == null) return no('km não informado');
-    if (a.km > r.kmMax) return no(`km acima de ${r.kmMax}`);
-  }
+  if (r.kmMax != null && a.km != null && a.km > r.kmMax) return no(`km acima de ${r.kmMax}`);
   for (const p of r.palavrasObrigatorias) {
     if (p.trim() && !titulo.includes(sem(p.trim()))) return no(`falta "${p.trim()}" no título`);
   }

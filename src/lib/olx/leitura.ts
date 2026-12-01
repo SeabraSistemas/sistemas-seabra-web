@@ -78,8 +78,9 @@ export function normalizarTitulo(t: string): string {
 const LINHA_DATA = /^(hoje|ontem|\d{1,2}\s+[a-zç]{3}),?\s+\d{1,2}:\d{2}$/i;
 /** Linhas do card que não são cidade: botões, selos e marcações da OLX. */
 // Linhas do card que não são a cidade. As de "frete/parcelas/nota do vendedor" aparecem nos produtos em geral
-// (lidas na busca de "vara de pesca" em 30/11/2026: "em até 10x de R$ 120,00 sem juros", "Entrega Fácil", "5.0").
-const NAO_CIDADE = /^(enviar mensagem|chat|online|aceita trocas?|slide \d+|patrocinado|destaque|adicionar aos favoritos|hist[óo]rico veicular|garantia.*|loja verificada|novo|usado|seminovo|frete gr[áa]tis|entrega f[áa]cil|at[ée] \d+x sem juros|em at[ée] \d+x.*|\d+(?:[.,]\d+)?)$/i;
+// (lidas na busca de "vara de pesca" em 30/11/2026: "em até 10x de R$ 120,00 sem juros", "Entrega Fácil", "5.0"); as de
+// imóvel trazem área, IPTU, condomínio e "Direto com o proprietário" (lidas em 30/11/2026).
+const NAO_CIDADE = /^(enviar mensagem|chat|online|aceita trocas?|slide \d+|patrocinado|destaque|adicionar aos favoritos|hist[óo]rico veicular|garantia.*|loja verificada|novo|usado|seminovo|frete gr[áa]tis|entrega f[áa]cil|at[ée] \d+x sem juros|em at[ée] \d+x.*|\d+(?:[.,]\d+)?|iptu.*|condom[íi]nio.*|direto com o propriet[áa]rio|\d+\s?m²)$/i;
 
 /**
  * Um card da busca, a partir do endereço e do texto visível ("innerText") do cartão. Devolve null se

@@ -1,5 +1,5 @@
-import { CATEGORIAS, montarUrlBusca, ufValida } from '@/lib/olx/busca-url';
-import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { CATEGORIAS, montarUrlsBusca, slugValido, ufValida } from '@/lib/olx/busca-url';
+import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -49,16 +49,41 @@ function filtros(v: unknown): FiltrosBusca | null {
   if (v == null || typeof v !== 'object') return null;
   const o = obj(v);
   const categoria = (typeof o.categoria === 'string' && o.categoria in CATEGORIAS ? o.categoria : 'carros') as CategoriaOlx;
-  return { categoria, uf: ufValida(o.uf), termo: (typeof o.termo === 'string' ? o.termo : '').trim().slice(0, 80) };
+  const municipios = (Array.isArray(o.municipios) ? o.municipios : [])
+    .map(obj)
+    .map((m) => ({ uf: ufValida(m.uf), nome: typeof m.nome === 'string' ? m.nome.trim().replace(/\s+/g, ' ').slice(0, 60) : '' }))
+    .filter((m): m is Municipio => m.uf != null && m.nome !== '')
+    .filter((m, i, a) => a.findIndex((x) => x.uf === m.uf && x.nome === m.nome) === i)
+    .slice(0, 40);
+  // Documento antigo tinha `uf` (um estado só). Município escolhido puxa o estado dele para a busca.
+  const brutas = Array.isArray(o.ufs) ? o.ufs : o.uf != null ? [o.uf] : [];
+  const ufs = [...new Set([...brutas.map(ufValida), ...municipios.map((m) => m.uf)].filter((u): u is string => u != null))];
+  const marca = categoria === 'carros' ? slugValido(o.marca) : null;
+  return {
+    categoria,
+    ufs,
+    municipios,
+    termo: (typeof o.termo === 'string' ? o.termo : '').trim().slice(0, 80),
+    marca,
+    modelo: marca ? slugValido(o.modelo) : null,
+    negocio: o.negocio === 'aluguel' ? 'aluguel' : 'venda',
+    tipoImovel: o.tipoImovel === 'casas' ? 'casas' : o.tipoImovel === 'todos' ? 'todos' : 'apartamentos',
+  };
 }
 
 function busca(v: unknown, i: number): Busca | null {
   const o = obj(v);
   const r = regras(o.regras);
   const montada = filtros(o.montada);
-  // Montada pelos campos: o endereço é sempre recalculado aqui, nunca confiado ao que veio do navegador.
-  const url = montada ? montarUrlBusca(montada, r) : typeof o.url === 'string' ? o.url.trim() : '';
-  if (!urlDeBuscaValida(url)) return null;
+  if (montada) {
+    // Município escolhido no seletor vira o filtro de cidade; ano e km só valem para veículo.
+    if (montada.municipios.length > 0) r.cidades = montada.municipios.map((m) => m.nome);
+    if (!CATEGORIAS[montada.categoria].temAno) Object.assign(r, { anoMin: null, anoMax: null, kmMax: null });
+  }
+  // Montada pelos campos: os endereços são sempre recalculados aqui, nunca confiados ao que veio do navegador.
+  const urls = montada ? montarUrlsBusca(montada, r) : [typeof o.url === 'string' ? o.url.trim() : ''];
+  if (urls.length === 0 || !urls.every(urlDeBuscaValida)) return null;
+  const url = urls[0];
   const id = typeof o.id === 'string' && /^[a-z0-9_-]{1,40}$/i.test(o.id) ? o.id : `busca${i + 1}`;
   return {
     id,
@@ -66,6 +91,7 @@ function busca(v: unknown, i: number): Busca | null {
     ativa: o.ativa !== false,
     montada,
     url,
+    urls,
     maxPaginas: Math.round(num(o.maxPaginas, 2, 1, 5)),
     regras: r,
     mensagens: textos(o.mensagens, 10),

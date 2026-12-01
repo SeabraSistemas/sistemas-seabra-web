@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aplicarRegras } from '@/lib/olx/filtro';
-import { descreverBusca, montarUrlBusca } from '@/lib/olx/busca-url';
+import { descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca } from '@/lib/olx/busca-url';
 import { versaoMenor } from '@/lib/olx/extensao';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
@@ -186,7 +186,7 @@ test('resposta: reconhece a fala da outra pessoa pelo formato autor/horário/tex
 });
 
 test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', () => {
-  const cfg = { ...configPadrao(), buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x?q=a', maxPaginas: 2, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] };
+  const cfg = { ...configPadrao(), buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x?q=a', urls: [], maxPaginas: 2, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] };
   const est = estadoRoboVazio();
   const fila = lead({ id: '111111', status: 'fila', enviadoEm: null, real: false, mensagem: null, cidade: 'Joinville, Centro' });
   const nada = (t: ReturnType<typeof proximaTarefa>) => t.tipo === 'nada';
@@ -235,7 +235,7 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   const ap = await import('@/lib/olx/aplicar');
   a.usarRepo(new RepoMemoria());
   const C = 'c_um';
-  await a.gravarConfig(C, { ...configPadrao(), modoSimulado: false, buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', maxPaginas: 1, regras: { ...REGRAS_VAZIAS, precoMax: 300000 }, mensagens: [] }] });
+  await a.gravarConfig(C, { ...configPadrao(), modoSimulado: false, buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS, precoMax: 300000 }, mensagens: [] }] });
 
   const card = (id: string, preco: string, extra = '') => ({ url: `https://sc.olx.com.br/a/carro-teste-${id}`, texto: `Carro ${id}\nR$ ${preco}\nJoinville\nHoje, 10:00${extra}` });
   const r = await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), card('1000002', '900.000'), card('1000003', '120.000', '\nPatrocinado')], AGORA);
@@ -282,14 +282,15 @@ test('armazém: gravação condicional — duas escritas ao mesmo tempo não se 
 
 test('busca montada: endereço da OLX conferido no site em 30/11/2026, recalculado no servidor', () => {
   const r = { ...REGRAS_VAZIAS, precoMin: 100000, precoMax: 300000, apenasParticular: true };
-  assert.equal(montarUrlBusca({ categoria: 'carros', uf: 'sc', termo: 'hilux' }, r), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-sc?q=hilux&ps=100000&pe=300000&f=p&sf=1');
-  assert.equal(montarUrlBusca({ categoria: 'motos', uf: null, termo: '' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/motos?sf=1');
-  assert.equal(montarUrlBusca({ categoria: 'caminhoes', uf: 'xx', termo: ' scania  r450 ' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/caminhoes?q=scania+r450&sf=1', 'estado inválido vira Brasil');
+  const f = (o: Partial<ReturnType<typeof filtrosVazios>>) => ({ ...filtrosVazios(), ...o });
+  assert.equal(montarUrlBusca(f({ ufs: ['sc'], termo: 'hilux' }), r), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-sc?q=hilux&ps=100000&pe=300000&f=p&sf=1');
+  assert.equal(montarUrlBusca(f({ categoria: 'motos' }), REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/motos?sf=1');
+  assert.equal(montarUrlBusca(f({ categoria: 'caminhoes', ufs: ['xx'], termo: ' scania  r450 ' }), REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/caminhoes?q=scania+r450&sf=1', 'estado inválido vira Brasil');
   const c = normalizarConfig({ buscas: [{ nome: 'm', montada: { categoria: 'carros', uf: 'PR', termo: 'civic' }, url: 'https://evil.com', regras: { precoMax: 80000 } }] });
   assert.equal(c.buscas.length, 1);
   assert.equal(c.buscas[0].url, 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pr?q=civic&pe=80000&sf=1', 'o endereço que veio do navegador é ignorado');
-  assert.equal(c.buscas[0].montada?.uf, 'pr');
-  assert.match(descreverBusca({ categoria: 'carros', uf: 'sc', termo: 'hilux' }, { ...r, cidades: ['Joinville'] }), /hilux · SC · R\$ 100\.000 a R\$ 300\.000 · Joinville · particular/);
+  assert.deepEqual(c.buscas[0].montada?.ufs, ['pr'], 'documento antigo com `uf` vira `ufs`');
+  assert.match(descreverBusca(f({ ufs: ['sc'], termo: 'hilux' }), r), /Carros, vans e utilitários · "hilux" · SC · R\$ 100\.000 a R\$ 300\.000 · particular/);
 });
 
 test('leitura: card de 30/11/2026 com preço baixado, "Online", "Aceita trocas" e "Chat"', () => {
@@ -486,8 +487,8 @@ test('telegram: link assinado liga o chat, aviso chega com botão, /parar e bot 
 
 test('produto qualquer: busca em todas as categorias e card de "vara de pesca" (lidos na OLX em 30/11/2026)', () => {
   const r = { ...REGRAS_VAZIAS, apenasParticular: true };
-  assert.equal(montarUrlBusca({ categoria: 'todas', uf: 'sc', termo: 'vara de pesca' }, r), 'https://www.olx.com.br/estado-sc?q=vara+de+pesca&f=p&sf=1');
-  assert.equal(montarUrlBusca({ categoria: 'todas', uf: null, termo: 'vara de pesca' }, r), 'https://www.olx.com.br/brasil?q=vara+de+pesca&f=p&sf=1');
+  assert.equal(montarUrlBusca({ ...filtrosVazios('todas'), ufs: ['sc'], termo: 'vara de pesca' }, r), 'https://www.olx.com.br/estado-sc?q=vara+de+pesca&f=p&sf=1');
+  assert.equal(montarUrlBusca({ ...filtrosVazios('todas'), termo: 'vara de pesca' }, r), 'https://www.olx.com.br/brasil?q=vara+de+pesca&f=p&sf=1');
   assert.equal(normalizarConfig({ buscas: [{ montada: { categoria: 'todas', uf: 'sc', termo: 'molinete' } }] }).buscas[0].url, 'https://www.olx.com.br/estado-sc?q=molinete&sf=1');
 
   const loja = parseCard('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/kit-de-pesca-1369387640', 'Kit de pesca ultra light vara 1,80 molinete 1000\nEntrega Fácil\n\nsbrivarolla\n5.0\n\nR$ 200\nem até 1x de R$ 200,00 sem juros\n\nFlorianópolis, Ingleses\n\nHoje, 10:21\n\nSlide 1\nSlide 2\nAdicionar aos favoritos', AGORA);
@@ -495,4 +496,50 @@ test('produto qualquer: busca em todas as categorias e card de "vara de pesca" (
   const frete = parseCard('https://sc.olx.com.br/x/vara-netuno-1557287455', 'VENDO VARA DE PESCA NETUNO COM CARRETILHA ABUGARCIA UNOX\nFrete grátis\nAté 10x sem juros\nR$ 1.200\nem até 10x de R$ 120,00 sem juros\n\nFlorianópolis, Ingleses do Rio Vermelho\n\nHoje, 16:02\n\nSlide 1\nAdicionar aos favoritos', AGORA);
   assert.deepEqual([frete?.id, frete?.preco, frete?.cidade, frete?.km], ['1557287455', 1200, 'Florianópolis, Ingleses do Rio Vermelho', null]);
   assert.equal(frete?.publicadoEm, Date.UTC(2026, 10, 27, 19, 2));
+});
+
+test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios e imóveis (conferidos na OLX em 30/11/2026)', () => {
+  const r = { ...REGRAS_VAZIAS, anoMin: 2018, anoMax: 2022, kmMax: 100000, apenasParticular: true };
+  // carros: marca e modelo no caminho; ano (rs/re) e km (me) como a própria OLX escreve
+  assert.deepEqual(montarUrlsBusca({ ...filtrosVazios(), marca: 'toyota', modelo: 'hilux', ufs: ['sc', 'pr'] }, r), [
+    'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/toyota/hilux/estado-sc?rs=2018&re=2022&me=100000&f=p&sf=1',
+    'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/toyota/hilux/estado-pr?rs=2018&re=2022&me=100000&f=p&sf=1',
+  ]);
+  assert.equal(montarUrlBusca({ ...filtrosVazios(), marca: '../evil', modelo: 'hilux' }, REGRAS_VAZIAS), 'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios?sf=1', 'marca torta não entra no caminho (e o modelo cai junto)');
+  // imóveis: venda/aluguel e tipo no caminho; ano e km não se aplicam
+  assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), negocio: 'aluguel', tipoImovel: 'casas', ufs: ['sc'] }, { ...r, precoMin: 1500, precoMax: 3000 }), 'https://www.olx.com.br/imoveis/aluguel/casas/estado-sc?ps=1500&pe=3000&f=p&sf=1');
+  assert.equal(montarUrlBusca({ ...filtrosVazios('imoveis'), tipoImovel: 'todos', ufs: ['sc'] }, REGRAS_VAZIAS), 'https://www.olx.com.br/imoveis/venda/estado-sc?sf=1');
+
+  // normalização: município puxa o estado e vira o filtro de cidade; imóvel perde ano/km; marca só em carro
+  const c = normalizarConfig({
+    buscas: [
+      { montada: { categoria: 'imoveis', negocio: 'venda', tipoImovel: 'apartamentos', ufs: [], municipios: [{ uf: 'SC', nome: 'Joinville' }, { uf: 'sc', nome: 'Joinville' }, { uf: 'pr', nome: 'Curitiba' }] }, regras: { anoMin: 2010, kmMax: 5 } },
+      { montada: { categoria: 'motos', marca: 'honda', ufs: ['sc'] } },
+    ],
+  });
+  const [imovel, moto] = c.buscas;
+  assert.deepEqual(imovel.montada?.ufs, ['sc', 'pr']);
+  assert.deepEqual(imovel.montada?.municipios, [{ uf: 'sc', nome: 'Joinville' }, { uf: 'pr', nome: 'Curitiba' }], 'repetido sai');
+  assert.deepEqual(imovel.regras.cidades, ['Joinville', 'Curitiba']);
+  assert.deepEqual([imovel.regras.anoMin, imovel.regras.kmMax], [null, null]);
+  assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr?sf=1']);
+  assert.equal(moto.montada?.marca, null);
+
+  // tarefa: página 1 de cada estado antes da página 2, no máximo 12 por rodada
+  const cfg = { ...configPadrao(), buscas: [{ ...imovel, maxPaginas: 2 }] };
+  const t = proximaTarefa(cfg, [], estadoRoboVazio(), AGORA);
+  assert.equal(t.tipo, 'buscar');
+  if (t.tipo === 'buscar') assert.deepEqual(t.urls.map((x) => x.replace('https://www.olx.com.br/imoveis/venda/apartamentos/', '')), ['estado-sc?sf=1', 'estado-pr?sf=1', 'estado-sc?sf=1&o=2', 'estado-pr?sf=1&o=2']);
+  const muitos = normalizarConfig({ buscas: [{ montada: { categoria: 'carros', ufs: ['sc', 'pr', 'rs', 'sp', 'rj', 'mg', 'go'] }, maxPaginas: 5 }] });
+  const t2 = proximaTarefa({ ...configPadrao(), buscas: muitos.buscas }, [], estadoRoboVazio(), AGORA);
+  assert.equal(t2.tipo === 'buscar' && t2.urls.length, 12);
+
+  // card de imóvel: área, IPTU, condomínio e "direto com o proprietário" não viram cidade
+  const ap = parseCard('https://sc.olx.com.br/x/apartamento-1500000001', 'Apartamento 3 Quartos com 1 Suíte - Jardim Atlântico\n109m²\n3\n3\n2\nR$ 1.490.000\nIPTU R$ 20\nCondomínio R$ 850\n\nFlorianópolis, Jardim Atlântico\n\nHoje, 20:40\n\nChat\nSlide 1\nAdicionar aos favoritos', AGORA);
+  assert.deepEqual([ap?.preco, ap?.cidade, ap?.km], [1490000, 'Florianópolis, Jardim Atlântico', null]);
+  const casa = parseCard('https://sc.olx.com.br/x/casa-1500000002', 'Alugo casa Navegantes SC\n50m²\n2\n1\n1\nDireto com o proprietário\nR$ 1.500\n\nNavegantes, Machados\n\nHoje, 19:35\n\nChat', AGORA);
+  assert.deepEqual([casa?.preco, casa?.cidade], [1500, 'Navegantes, Machados']);
+  // ano/km que o card não mostra não derrubam o anúncio: a OLX já filtrou no endereço
+  assert.equal(aplicarRegras(anuncio({ ano: null, km: null }), { ...REGRAS_VAZIAS, anoMin: 2018, kmMax: 100000 }, AGORA).ok, true);
+  assert.match(aplicarRegras(anuncio({ ano: 2015 }), { ...REGRAS_VAZIAS, anoMin: 2018 }, AGORA).motivo!, /ano abaixo/);
 });
