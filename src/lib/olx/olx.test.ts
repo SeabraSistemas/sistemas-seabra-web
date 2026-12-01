@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { aplicarRegras } from '@/lib/olx/filtro';
 import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, montarUrlBusca, montarUrlsBusca, nomeAutomatico, rotuloEndereco, rotuloLugar, slugLugar } from '@/lib/olx/busca-url';
 import { versaoMenor } from '@/lib/olx/extensao';
+import { decidirPonte, PONTE_OUTRA_ATIVA_MS } from '@/lib/olx/ponte';
 import { lerRelato, MAX_IMAGEM_RELATO } from '@/lib/olx/relatos';
 import { avisoRelato } from '@/lib/olx/telegram';
 import { RepoMemoria } from '@/lib/olx/repo';
@@ -719,4 +720,17 @@ test('relatar problema: texto e print conferidos, contexto só com o que o naveg
   assert.equal((await r.listarRelatos(10))[0].resolvidoEm, AGORA + 1);
   assert.equal(await r.contarRelatosDesde('c1', AGORA - 1), 1);
   assert.equal(await r.contarRelatosDesde('c2', 0), 0);
+});
+
+test('ponte: o painel conecta a extensão de um cliente sem outra extensão trabalhando na conta', () => {
+  const agora = 1_800_000_000_000;
+  const cliente = { papel: 'cliente' as const, extTokenHash: null };
+  assert.deepEqual(decidirPonte(cliente, { extensaoVistaEm: null }, agora), { conectar: true });
+  // Pareada antes, mas sem sinal há mais de 5 min: o Chrome novo assume.
+  assert.deepEqual(decidirPonte({ ...cliente, extTokenHash: 'h' }, { extensaoVistaEm: agora - PONTE_OUTRA_ATIVA_MS - 1 }, agora), { conectar: true });
+  // Outra extensão trabalhando agora: trocar de Chrome é pelo ícone, não pelo painel.
+  assert.deepEqual(decidirPonte({ ...cliente, extTokenHash: 'h' }, { extensaoVistaEm: agora - 60_000 }, agora), { conectar: false, motivo: 'outro-chrome' });
+  // Sinal recente de uma extensão que já foi desligada (sem código no banco) não segura a conta.
+  assert.deepEqual(decidirPonte(cliente, { extensaoVistaEm: agora - 60_000 }, agora), { conectar: true });
+  assert.deepEqual(decidirPonte({ papel: 'admin', extTokenHash: null }, { extensaoVistaEm: null }, agora), { conectar: false, motivo: 'admin' });
 });

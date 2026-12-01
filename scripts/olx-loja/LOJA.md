@@ -86,7 +86,7 @@ Ajudar quem prospecta na OLX a encontrar os anúncios que configurou no painel d
 | storage | Guardar o código de acesso ao painel (no lugar da senha), se o robô está ligado e o último status mostrado na janelinha da extensão. |
 | notifications | Avisar o usuário quando um vendedor responde, quando a OLX pede verificação e quando a extensão precisa entrar de novo no painel. |
 | Permissão de host `*.olx.com.br` | Abrir as buscas e o chat da OLX na conta que o próprio usuário já abriu no Chrome. A extensão não acessa nenhum outro site. |
-| Permissão de host `sistemaseabra.com.br` | Falar com o painel do usuário: pegar a próxima tarefa e devolver o resultado. |
+| Permissão de host `sistemaseabra.com.br` | Falar com o painel do usuário: pegar a próxima tarefa e devolver o resultado. Na página do painel (sistemaseabra.com.br/olx) um script de conteúdo pede ao site o código de acesso da conta que o usuário já abriu ali, para a extensão entrar sem pedir a senha de novo. |
 
 **Código remoto:** Não, não uso código remoto.
 

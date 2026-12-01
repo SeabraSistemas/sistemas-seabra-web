@@ -29,7 +29,7 @@ $('entrar').onclick = async () => {
     const r = await fetch(`${await servidor()}/olx/api/ext/parear`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('email').value.trim(), senha: $('senha').value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.token) throw new Error(j.erro || `o site respondeu ${r.status}`);
-    await chrome.storage.local.set({ codigo: j.token, nome: j.nome, ativo: true, frio: 0, status: { texto: 'conectada; a primeira rodada sai em até 1 minuto', em: Date.now() } });
+    await chrome.storage.local.set({ codigo: j.token, nome: j.nome, ativo: true, frio: 0, semPonte: false, status: { texto: 'conectada; a primeira rodada sai em até 1 minuto', em: Date.now() } });
     $('senha').value = '';
     chrome.runtime.sendMessage({ rodarAgora: true });
   } catch (e) {
@@ -52,7 +52,8 @@ $('agora').onclick = async () => {
 };
 
 $('sair').onclick = async () => {
-  await chrome.storage.local.set({ codigo: '', nome: '', status: null });
+  // semPonte: depois de desconectar, abrir o painel não conecta de novo sozinho (só entrando pelo ícone).
+  await chrome.storage.local.set({ codigo: '', nome: '', status: null, semPonte: true });
   carregar();
 };
 

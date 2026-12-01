@@ -3,8 +3,9 @@
  * janela do Chrome sem tomar a tela de quem está usando o computador, executa a tarefa e devolve o
  * resultado. Ritmo, tetos e horário vêm do site.
  *
- * O cliente entra pelo ícone da extensão com o e-mail e a senha do painel; o site devolve um código que fica
- * só aqui (chrome.storage) e identifica o cliente em cada chamada. A senha da OLX nunca passa pela extensão.
+ * A extensão entra na conta sozinha quando o cliente abre o painel neste Chrome (ponte.js), ou pelo ícone, com o
+ * e-mail e a senha do painel. O site devolve um código que fica só aqui (chrome.storage) e identifica o cliente em
+ * cada chamada. A senha da OLX nunca passa pela extensão.
  *
  * Não esconde nada: janela visível, faixa azul "supervisionado" e botão Parar. Se a OLX bloquear ou pedir
  * verificação, a extensão avisa e o site pausa por 6 horas. Não há tentativa de contornar.
@@ -256,11 +257,49 @@ async function tick(forcar = false) {
   }
 }
 
+/** Páginas do painel onde a ponte (ponte.js) roda; o mesmo que content_scripts.matches no manifest. */
+const PAINEL = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
+
+/** Quem acabou de instalar ou atualizar a extensão já pode estar com o painel aberto: leva a ponte para essas abas. */
+async function ponteNasAbasAbertas() {
+  const abas = await chrome.tabs.query({ url: PAINEL }).catch(() => []);
+  for (const a of abas) chrome.scripting.executeScript({ target: { tabId: a.id }, files: ['ponte.js'] }).catch(() => {});
+}
+
+/** A ponte só fala com o service worker a partir de uma aba do painel (nunca de outra página). */
+function daPonte(sender) {
+  if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url) return false;
+  try {
+    const u = new URL(sender.url);
+    return PAINEL.some((p) => { const m = p.match(/^(https?):\/\/([^/]+)\//); return m && u.protocol === `${m[1]}:` && u.hostname === m[2]; });
+  } catch { return false; }
+}
+
+async function parearPelaPonte(m, sender) {
+  const { codigo } = await chrome.storage.local.get('codigo');
+  if (codigo) return { ok: false }; // já entrou em alguma conta: trocar é pelo ícone
+  const extra = DA_LOJA ? {} : { servidor: new URL(sender.url).origin };
+  await chrome.storage.local.set({ ...extra, codigo: m.token, nome: m.nome, ativo: true, frio: 0, semPonte: false, status: { texto: 'conectada pelo painel; a primeira rodada sai em até 1 minuto', em: Date.now() } });
+  avisar('Prospecção Seabra conectada', `Entrei na conta ${m.nome || 'do painel'}. O robô trabalha neste Chrome a partir de agora.`);
+  tick(true);
+  return { ok: true };
+}
+
 chrome.alarms.create('tick', { periodInMinutes: 1 });
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create('tick', { periodInMinutes: 1 });
+  ponteNasAbasAbertas();
+});
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') tick(); });
-chrome.runtime.onMessage.addListener((m) => {
+chrome.runtime.onMessage.addListener((m, sender, responder) => {
   if (m?.parar) chrome.storage.local.set({ ativo: false }).then(() => status('parado pelo corretor (botão Parar)'));
   if (m?.rodarAgora) tick(true);
+  if (m?.ponte && daPonte(sender)) {
+    const r = m.ponte === 'estado'
+      ? chrome.storage.local.get(['codigo', 'semPonte']).then((c) => ({ conectada: Boolean(c.codigo), semPonte: Boolean(c.semPonte), versao: VERSAO }))
+      : m.ponte === 'parear' && typeof m.token === 'string' && m.token.length >= 20 ? parearPelaPonte(m, sender) : Promise.resolve({ ok: false });
+    r.then(responder, () => responder({ ok: false }));
+    return true; // resposta assíncrona
+  }
 });
 
