@@ -22,7 +22,11 @@ export type Lactacao = {
 };
 
 export type Controle = { data: string; litros: number | null };
-export type Cria = { numero: string; nascimento: string };
+/** `te`: nasceu de transferência de embrião (receptora ≠ mãe) — não é parto da mãe. */
+export type Cria = { numero: string; nascimento: string; te?: boolean };
+
+/** Parto da própria ovelha: crias que não são de TE, nascidas com até 5 dias de diferença. */
+export type Parto = { data: string; crias: string[] };
 export type Revisao = {
   id: number;
   lactacao_id: number;
@@ -50,6 +54,12 @@ export type DetalheAnimal = {
   revisoes: Revisao[];
 };
 
+export type Indicador = {
+  nivel: 'certa' | 'unir';
+  titulo: string;
+  motivo: string;
+};
+
 export type Par = {
   atual: Lactacao;
   proxima: Lactacao;
@@ -61,8 +71,11 @@ export type Par = {
   diasEntreControles: number | null;
   /** Dias entre o fim da atual e o início da próxima. */
   diasFimInicio: number | null;
-  /** Crias nascidas entre o fim da atual (−15 d) e o início da próxima (+15 d). */
-  partosEntre: Cria[];
+  /** Partos da própria ovelha entre o fim da atual (−15 d) e o início da próxima (+15 d). */
+  partosEntre: Parto[];
+  /** Crias de transferência de embrião nascidas nesse intervalo (não são parto dela). */
+  teEntre: number;
+  indicador: Indicador;
   /** Decisão 'ok' já tomada para este par, se houver. */
   revisao: Revisao | null;
 };
@@ -77,6 +90,35 @@ export function diaNumero(data: string): number {
 
 export function diferencaDias(de: string, ate: string): number {
   return diaNumero(ate) - diaNumero(de);
+}
+
+/** Agrupa as crias que não são de TE em partos (nascidas com até 5 dias de diferença). */
+export function partosDa(crias: Cria[]): Parto[] {
+  const proprias = crias.filter((c) => !c.te).sort((a, b) => diaNumero(a.nascimento) - diaNumero(b.nascimento));
+  const partos: Parto[] = [];
+  for (const c of proprias) {
+    const ult = partos[partos.length - 1];
+    if (ult && diaNumero(c.nascimento) - diaNumero(ult.data) <= 5) ult.crias.push(c.numero);
+    else partos.push({ data: c.nascimento.slice(0, 10), crias: [c.numero] });
+  }
+  return partos;
+}
+
+export function indicadorDoPar(partosEntre: Parto[], diasEntreControles: number | null): Indicador {
+  if (partosEntre.length) {
+    const p = partosEntre[0];
+    return {
+      nivel: 'certa',
+      titulo: 'Houve parto entre as duas: a divisão parece certa',
+      motivo: `A ovelha pariu em ${formatarData(p.data)} (${p.crias.length} ${p.crias.length === 1 ? 'cria' : 'crias'}), então a segunda lactação é nova: veio desse parto.`,
+    };
+  }
+  const dias = diasEntreControles != null ? `ficou ${diasEntreControles} dias sem controle e ` : '';
+  return {
+    nivel: 'unir',
+    titulo: 'Sem parto entre as duas: pode ser a mesma lactação',
+    motivo: `A ovelha ${dias}não há parto registrado no intervalo. Se ela não pariu nesse período, é uma lactação só e o certo é unir.`,
+  };
 }
 
 /** Controles cuja data cai dentro da lactação (fim aberto = até hoje). */
@@ -105,14 +147,17 @@ export function montarPares(det: DetalheAnimal): Par[] {
     const diasFimInicio = atual.fim ? diferencaDias(atual.fim, proxima.inicio) : null;
     const de = (atual.fim ? diaNumero(atual.fim) : diaNumero(atual.inicio)) - 15;
     const ate = diaNumero(proxima.inicio) + 15;
-    const partosEntre = det.crias.filter((c) => {
-      const d = diaNumero(c.nascimento);
+    const dentro = (data: string) => {
+      const d = diaNumero(data);
       return d > de && d <= ate;
-    });
+    };
+    const partosEntre = partosDa(det.crias).filter((pt) => dentro(pt.data));
+    const teEntre = det.crias.filter((c) => c.te && dentro(c.nascimento)).length;
+    const indicador = indicadorDoPar(partosEntre, diasEntreControles);
     const revisao =
       det.revisoes.find((r) => r.decisao === 'ok' && r.lactacao_id === atual.id && r.prox_lactacao_id === proxima.id) ??
       null;
-    pares.push({ atual, proxima, ultimoControle, primeiroControle, diasEntreControles, diasFimInicio, partosEntre, revisao });
+    pares.push({ atual, proxima, ultimoControle, primeiroControle, diasEntreControles, diasFimInicio, partosEntre, teEntre, indicador, revisao });
   }
   return pares;
 }

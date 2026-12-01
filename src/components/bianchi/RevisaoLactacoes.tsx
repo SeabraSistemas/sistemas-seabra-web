@@ -11,6 +11,7 @@ import {
   formatarData,
   formatarNumero,
   montarPares,
+  partosDa,
   revisaoDesfazivel,
 } from '@/lib/bianchi/pares';
 
@@ -373,7 +374,8 @@ export function FichaAnimal({
   const ultima = revisaoDesfazivel(det);
   const lacts = [...det.lactacoes].sort((a, b) => a.inicio.localeCompare(b.inicio));
   const primeiroPendente = pares.find((p) => !p.revisao);
-  const destaque: [number, number] | null = primeiroPendente ? [primeiroPendente.atual.id, primeiroPendente.proxima.id] : null;
+  const partos = partosDa(det.crias);
+  const criasTe = det.crias.filter((c) => c.te).length;
   const unidas = det.revisoes.filter((r) => r.decisao === 'unida');
   const a = det.animal;
 
@@ -392,7 +394,8 @@ export function FichaAnimal({
                 a.status === 'ativo' ? 'No rebanho' : 'Fora do rebanho',
                 a.raca,
                 a.nascimento ? `nascida em ${formatarData(a.nascimento)}` : null,
-                `${det.crias.length} ${det.crias.length === 1 ? 'cria registrada' : 'crias registradas'}`,
+                `${partos.length} ${partos.length === 1 ? 'parto registrado' : 'partos registrados'}`,
+                criasTe ? `${criasTe} ${criasTe === 1 ? 'cria' : 'crias'} de transferência de embrião (doadora)` : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -404,10 +407,7 @@ export function FichaAnimal({
           </div>
         </div>
         <div className="mt-4">
-          <GraficoLactacoes det={det} destaque={destaque} />
-          <p className="mt-1 text-xs text-ink-2">
-            Faixas: lactações (L1, L2…). Pontos: controles em litros. Linha tracejada: nascimento de cria registrada com esta mãe (inclui filhos de transferência de embrião, que nascem de receptoras); várias crias juntas formam uma faixa mais grossa.
-          </p>
+          <GraficoLactacoes det={det} par={primeiroPendente ?? null} />
         </div>
       </section>
 
@@ -426,6 +426,19 @@ export function FichaAnimal({
               L{n} → L{n + 1}
               {p.revisao && <span className="ml-2 rounded-pill bg-sage-100 px-2 py-0.5 text-xs font-semibold text-sage">Conferida: está certa</span>}
             </h3>
+            {!p.revisao && (
+              <div
+                className={`mt-3 rounded-card border-l-4 p-3 ${p.indicador.nivel === 'certa' ? 'border-sage bg-sage-100' : 'border-aviso bg-aviso-fundo'}`}
+              >
+                <p className="font-semibold text-ink">{p.indicador.titulo}</p>
+                <p className="texto mt-1 text-sm text-ink-1">{p.indicador.motivo}</p>
+                {p.teEntre > 0 && (
+                  <p className="texto mt-1 text-xs text-ink-2">
+                    Nesse intervalo nasceram {p.teEntre} {p.teEntre === 1 ? 'cria' : 'crias'} de transferência de embrião, de receptoras. Não contam como parto desta ovelha.
+                  </p>
+                )}
+              </div>
+            )}
             <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <Linha rotulo={`L${n}`} valor={`${formatarData(p.atual.inicio)} a ${formatarData(p.atual.fim)} · ${p.atual.dias ?? '–'} dias · ${formatarNumero(p.atual.total, 0)} L`} />
               <Linha rotulo={`L${n + 1}`} valor={`${formatarData(p.proxima.inicio)} a ${formatarData(p.proxima.fim)} · ${p.proxima.dias ?? '–'} dias · ${formatarNumero(p.proxima.total, 0)} L`} />
@@ -433,8 +446,12 @@ export function FichaAnimal({
               <Linha rotulo={`Primeiro controle da L${n + 1}`} valor={p.primeiroControle ? `${formatarData(p.primeiroControle.data)} · ${formatarNumero(p.primeiroControle.litros, 2)} L` : '–'} />
               <Linha rotulo="Intervalo entre os dois controles" valor={p.diasEntreControles != null ? `${p.diasEntreControles} dias` : '–'} forte />
               <Linha
-                rotulo="Cria nascida entre as duas"
-                valor={p.partosEntre.length ? p.partosEntre.map((c) => `cria ${c.numero} em ${formatarData(c.nascimento)}`).join(', ') : 'Nenhum'}
+                rotulo="Parto da ovelha entre as duas"
+                valor={
+                  p.partosEntre.length
+                    ? p.partosEntre.map((pt) => `${formatarData(pt.data)} (${pt.crias.length === 1 ? 'cria' : 'crias'} ${pt.crias.join(', ')})`).join('; ')
+                    : 'Nenhum'
+                }
                 forte
               />
             </dl>
