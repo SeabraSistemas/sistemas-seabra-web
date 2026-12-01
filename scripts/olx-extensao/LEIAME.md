@@ -17,7 +17,7 @@ CAPTCHA/verificação, a extensão avisa e o site pausa por 6 horas. Não existe
 
 1. Baixar o `.zip` na aba **Extensão** do painel e descompactar numa pasta que não vá ser apagada.
 2. Chrome → `chrome://extensions` → **Modo do desenvolvedor** → **Carregar sem compactação** → a pasta.
-3. Ícone da extensão → e-mail e senha do painel → **Entrar**. O site devolve um código que fica só na extensão.
+3. Abrir (ou recarregar) o painel `sistemaseabra.com.br/olx` nesse Chrome: a ponte (`ponte.js`) pede ao site o código da conta logada e a extensão entra sozinha. Alternativa: ícone da extensão → e-mail e senha do painel → **Entrar**. O código fica só na extensão.
 4. Estar logado na OLX nesse Chrome.
 
 Entrar em outro Chrome troca o código e desliga o anterior (um robô por conta).

@@ -526,9 +526,9 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
             {!cliente.extensaoPareada ? (
               <p className="text-justify hyphens-auto">
-                <strong>O robô está desligado porque a extensão do Chrome ainda não entrou nesta conta.</strong> Com ela instalada, clique no ícone dela na barra do Chrome (peça
-                de quebra-cabeça) e entre com <strong>{cliente.email}</strong> e a senha deste painel. Se ela já estiver conectada em outra conta, clique antes em Desconectar. Ainda
-                não instalou? Veja em Como ligar.
+                <strong>O robô está desligado porque a extensão do Chrome ainda não entrou nesta conta.</strong> Com ela instalada (versão {VERSAO_ATUAL_EXTENSAO}), recarregue esta
+                página no mesmo Chrome: ela entra sozinha em <strong>{cliente.email}</strong>. Em versão mais antiga, clique no ícone dela na barra do Chrome (peça de quebra-cabeça) e
+                entre com esse e-mail e a senha deste painel. Ainda não instalou? Veja em Como ligar.
               </p>
             ) : (
               <p className="text-justify hyphens-auto">
@@ -1346,8 +1346,8 @@ function InstalacaoManual({ email }: { email: string }) {
         <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>, no canto de cima.</li>
         <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <strong>prospeccao-olx</strong>.</li>
         <li className="text-justify hyphens-auto">
-          Fixe o ícone da extensão na barra (peça de quebra-cabeça), clique nele e entre com o <strong>mesmo e-mail e senha deste painel</strong> ({email}). Sem esse passo o robô
-          continua desligado.
+          Recarregue esta página no mesmo Chrome: a extensão entra sozinha nesta conta ({email}) e o aviso amarelo some em até 1 minuto. Se não entrar, clique no ícone dela na barra
+          (peça de quebra-cabeça) e entre com o mesmo e-mail e a senha deste painel.
         </li>
         <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
       </ol>
@@ -1372,7 +1372,7 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
           </a>
           <ol className="list-decimal space-y-1.5 pl-5 text-sm">
             <li>Na página da loja, clique em <strong>Usar no Chrome</strong> e confirme. O Chrome atualiza a extensão sozinho daí em diante.</li>
-            <li>Fixe o ícone da extensão na barra (peça de quebra-cabeça), clique nele e entre com o <strong>mesmo e-mail e senha deste painel</strong> ({cliente.email}).</li>
+            <li>Recarregue esta página no mesmo Chrome: a extensão entra sozinha nesta conta ({cliente.email}).</li>
             <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
           </ol>
           <details className="text-sm text-muted-foreground">
@@ -1390,7 +1390,10 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
         <div>Última conversa: <strong>{estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}</strong> {viva && <span className="text-emerald-300">(ligada)</span>}</div>
         <div>Versão instalada: <strong>{estado.extensaoVersao ?? '—'}</strong></div>
       </div>
-      <p className={texto}>Entrar de novo em outro Chrome desliga o anterior: cada conta tem um robô só, para a OLX não ver a mesma conta mandando mensagem de dois lugares.</p>
+      <p className={texto}>
+        Cada conta tem um robô só, para a OLX não ver a mesma conta mandando mensagem de dois lugares. Para trocar de Chrome, entre pelo ícone da extensão no Chrome novo: o anterior
+        desliga sozinho.
+      </p>
     </section>
   );
 }

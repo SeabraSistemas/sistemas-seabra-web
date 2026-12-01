@@ -45,8 +45,12 @@ export default function PrivacidadeOlx() {
       <Lista
         itens={[
           <>
-            <strong>E-mail e senha do painel</strong>, só na hora de entrar pela extensão. A senha vai uma vez, por conexão segura, e não fica guardada na extensão. O site devolve um código de acesso, que fica só
-            no Chrome do cliente e pode ser desligado a qualquer momento (botão Desconectar).
+            <strong>E-mail e senha do painel</strong>, só se o cliente entrar pelo ícone da extensão. A senha vai uma vez, por conexão segura, e não fica guardada na extensão. O site devolve um código de
+            acesso, que fica só no Chrome do cliente e pode ser desligado a qualquer momento (botão Desconectar).
+          </>,
+          <>
+            <strong>A sessão do painel</strong>, quando o cliente abre sistemaseabra.com.br/olx no Chrome em que a extensão ainda não entrou em conta nenhuma: a extensão pede ao meu site o código de
+            acesso da conta que está aberta ali, sem pedir a senha de novo. É a única página fora da OLX em que a extensão roda.
           </>,
           <>
             <strong>Os anúncios das buscas que o cliente configurou:</strong> título, preço, cidade, data, link e se o anunciante é profissional. A extensão só abre páginas da OLX, e só as dessas buscas.
@@ -114,7 +118,7 @@ export default function PrivacidadeOlx() {
         <p className={p}>
           Prospecção Seabra for OLX is a Chrome extension controlled by the dashboard at sistemaseabra.com.br/olx. It is not affiliated with or endorsed by OLX. It only opens OLX pages for the searches the user set
           up, sends the user&apos;s own first message at a human pace, and reads the OLX chat of those listings to tell the user when the seller replied. It sends to my server: the dashboard e-mail and password once
-          at sign-in (the password is not stored in the extension), the listings found (title, price, city, date, link), the chat text of contacted listings, and the robot status. It does not read browsing
+          at sign-in (the password is not stored in the extension; on the dashboard page at sistemaseabra.com.br/olx it can instead ask my server for the access code of the account already open there), the listings found (title, price, city, date, link), the chat text of contacted listings, and the robot status. It does not read browsing
           history, other websites, the OLX password, cookies or payment data. Data is used only to provide this service to the user, is never sold or used for advertising, and is shared only with Vercel
           (hosting), Supabase (database) and Telegram (only if the user enables alerts; the alert carries the listing title, price and city). The use of information received by the extension adheres to the
           Chrome Web Store User Data Policy, including the Limited Use requirements. Users can ask for account and data deletion through the contact page.
