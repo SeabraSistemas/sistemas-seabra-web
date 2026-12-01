@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { GraficoLactacoes } from './GraficoLactacoes';
 import {
@@ -151,6 +151,8 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
   const [selecionado, setSelecionado] = useState<number | null>(null);
   const [det, setDet] = useState<DetalheAnimal | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // Animal pedido por último: resposta atrasada de outro animal é descartada.
+  const pedidoRef = useRef<number | null>(null);
 
   const carregarLista = useCallback(async () => {
     const { data, error } = await supabase.rpc('revisao_lactacao_animais', { p_propriedade_id: PROPRIEDADE_BIANCHI });
@@ -165,10 +167,12 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
 
   const carregarAnimal = useCallback(
     async (id: number) => {
+      pedidoRef.current = id;
       const { data, error } = await supabase.rpc('revisao_lactacao_animal', {
         p_propriedade_id: PROPRIEDADE_BIANCHI,
         p_animal_id: id,
       });
+      if (pedidoRef.current !== id) return;
       if (error) {
         setErro(mensagemDeErro(error));
         return;
@@ -245,18 +249,18 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
     const { error } = await fn();
     if (error) setErro(mensagemDeErro(error));
     await carregarLista();
-    if (selecionado != null) await carregarAnimal(selecionado);
+    if (pedidoRef.current != null) await carregarAnimal(pedidoRef.current);
     setOcupado(false);
   }
 
   const marcarOk = (par: Par) =>
-    executar(() => supabase.rpc('revisao_lactacao_marcar_ok', { p_lactacao_id: par.atual.id }));
+    executar(() => supabase.rpc('revisao_lactacao_marcar_ok', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
   const unir = (par: Par) => {
     const ok = window.confirm(
       `Unir a lactação de ${formatarData(par.atual.inicio)} com a de ${formatarData(par.proxima.inicio)}?\n\n` +
         `A lactação passa a terminar em ${formatarData(par.proxima.fim)} e o total é recalculado. Os controles não mudam. Dá para desfazer depois.`,
     );
-    if (ok) executar(() => supabase.rpc('revisao_lactacao_unir', { p_lactacao_id: par.atual.id }));
+    if (ok) executar(() => supabase.rpc('revisao_lactacao_unir', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
   };
   const desfazer = (revisaoId: number) => executar(() => supabase.rpc('revisao_lactacao_desfazer', { p_revisao_id: revisaoId }));
 
