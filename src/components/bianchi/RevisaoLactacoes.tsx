@@ -1,0 +1,539 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { GraficoLactacoes } from './GraficoLactacoes';
+import {
+  PROPRIEDADE_BIANCHI,
+  type DetalheAnimal,
+  type Par,
+  controlesDa,
+  formatarData,
+  formatarNumero,
+  montarPares,
+  revisaoDesfazivel,
+} from '@/lib/bianchi/pares';
+
+type ItemAnimal = {
+  animal_id: number;
+  numero_animal: string;
+  nome_animal: string | null;
+  status: string;
+  categoria: string | null;
+  pendentes: number;
+  conferidos: number;
+};
+
+const ORIGEM: Record<string, string> = {
+  DEFINITIVO_FILHO: 'Parto registrado',
+  INFERIDO_GAP: 'Intervalo entre controles',
+  INFERIDO_GAP_FINAL: 'Intervalo entre controles',
+  SOMENTE_ESTIMATIVA: 'Estimativa',
+  MANUAL: 'Manual',
+};
+
+const CATEGORIA: Record<string, string> = {
+  historico: 'Histórico',
+  venda: 'Venda',
+  obito: 'Óbito',
+  lactante: 'Lactante',
+  seca: 'Seca',
+  'pre-parto': 'Pré-parto',
+  pre_parto: 'Pré-parto',
+  borrega: 'Borrega',
+  ovelha: 'Ovelha',
+  descarte: 'Descarte',
+};
+
+const botao = {
+  solido:
+    'inline-flex min-h-11 items-center justify-center rounded-campo bg-ink px-4 text-sm font-semibold text-paper hover:bg-ink-1 disabled:opacity-50',
+  contorno:
+    'inline-flex min-h-11 items-center justify-center rounded-campo border border-rule-strong bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-2 disabled:opacity-50',
+  leve: 'inline-flex min-h-9 items-center justify-center rounded-campo px-3 text-sm font-medium text-bay underline-offset-2 hover:underline disabled:opacity-50',
+};
+
+function mensagemDeErro(e: unknown): string {
+  const msg = (e as { message?: string })?.message ?? String(e);
+  if (/sem acesso/i.test(msg)) return 'Esta conta não tem acesso à Casa Bianchi.';
+  if (/Invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
+  return msg;
+}
+
+export function RevisaoLactacoes({ supabaseUrl, anonKey }: { supabaseUrl: string; anonKey: string }) {
+  const supabase: SupabaseClient = useMemo(
+    () => createClient(supabaseUrl, anonKey, { auth: { storageKey: 'bianchi-auth', persistSession: true, autoRefreshToken: true } }),
+    [supabaseUrl, anonKey],
+  );
+  const [sessao, setSessao] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSessao(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSessao(s));
+    return () => data.subscription.unsubscribe();
+  }, [supabase]);
+
+  if (sessao === undefined) {
+    return <main className="flex min-h-svh items-center justify-center text-ink-2">Carregando…</main>;
+  }
+  if (!sessao) return <Login supabase={supabase} />;
+  return <Painel supabase={supabase} email={sessao.user.email ?? ''} />;
+}
+
+function Login({ supabase }: { supabase: SupabaseClient }) {
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  async function entrar(ev: React.FormEvent) {
+    ev.preventDefault();
+    setErro(null);
+    setEnviando(true);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: senha });
+    if (error) {
+      setErro(mensagemDeErro(error));
+      setEnviando(false);
+      return;
+    }
+    const teste = await supabase.rpc('revisao_lactacao_animais', { p_propriedade_id: PROPRIEDADE_BIANCHI });
+    if (teste.error) {
+      setErro(mensagemDeErro(teste.error));
+      await supabase.auth.signOut({ scope: 'local' });
+    }
+    setEnviando(false);
+  }
+
+  return (
+    <main className="flex min-h-svh items-center justify-center px-4 py-10">
+      <form onSubmit={entrar} className="w-full max-w-sm rounded-card border border-rule bg-paper p-6 shadow-card sm:p-8">
+        <h1 className="text-xl font-semibold text-ink">Casa Bianchi Ovinos</h1>
+        <p className="mt-1 text-sm text-ink-2">Revisão de lactações</p>
+        <div className="mt-6 flex flex-col gap-3">
+          <label htmlFor="email" className="text-sm font-medium text-ink-1">E-mail</label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="min-h-11 rounded-campo border border-rule-strong bg-paper px-3 text-base"
+          />
+          <label htmlFor="senha" className="text-sm font-medium text-ink-1">Senha</label>
+          <input
+            id="senha"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={senha}
+            onChange={(e) => setSenha(e.target.value)}
+            className="min-h-11 rounded-campo border border-rule-strong bg-paper px-3 text-base"
+          />
+          <p className="texto text-xs text-ink-2">Use o mesmo e-mail e a mesma senha do aplicativo.</p>
+          {erro && <p className="rounded-campo bg-erro-fundo px-3 py-2 text-sm text-erro">{erro}</p>}
+          <button type="submit" disabled={enviando} className={`${botao.solido} mt-2 w-full`}>
+            {enviando ? 'Entrando…' : 'Entrar'}
+          </button>
+        </div>
+      </form>
+    </main>
+  );
+}
+
+type Filtro = 'pendentes' | 'conferidos' | 'todos';
+
+function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }) {
+  const [animais, setAnimais] = useState<ItemAnimal[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<Filtro>('pendentes');
+  const [busca, setBusca] = useState('');
+  const [selecionado, setSelecionado] = useState<number | null>(null);
+  const [det, setDet] = useState<DetalheAnimal | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  const carregarLista = useCallback(async () => {
+    const { data, error } = await supabase.rpc('revisao_lactacao_animais', { p_propriedade_id: PROPRIEDADE_BIANCHI });
+    if (error) {
+      setErro(mensagemDeErro(error));
+      return null;
+    }
+    const lista = (data ?? []) as ItemAnimal[];
+    setAnimais(lista);
+    return lista;
+  }, [supabase]);
+
+  const carregarAnimal = useCallback(
+    async (id: number) => {
+      const { data, error } = await supabase.rpc('revisao_lactacao_animal', {
+        p_propriedade_id: PROPRIEDADE_BIANCHI,
+        p_animal_id: id,
+      });
+      if (error) {
+        setErro(mensagemDeErro(error));
+        return;
+      }
+      setDet(data as DetalheAnimal);
+    },
+    [supabase],
+  );
+
+  const selecionar = useCallback(
+    (id: number) => {
+      setSelecionado(id);
+      setDet(null);
+      carregarAnimal(id);
+    },
+    [carregarAnimal],
+  );
+
+  // Primeira carga: lista e o primeiro animal com par a conferir.
+  useEffect(() => {
+    let ativo = true;
+    supabase
+      .rpc('revisao_lactacao_animais', { p_propriedade_id: PROPRIEDADE_BIANCHI })
+      .then(({ data, error }) => {
+        if (!ativo) return;
+        if (error) {
+          setErro(mensagemDeErro(error));
+          return;
+        }
+        const lista = (data ?? []) as ItemAnimal[];
+        setAnimais(lista);
+        const primeiro = lista.find((a) => a.pendentes > 0) ?? lista[0];
+        if (primeiro) selecionar(primeiro.animal_id);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [supabase, selecionar]);
+
+  const filtrados = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return (animais ?? []).filter((a) => {
+      if (filtro === 'pendentes' && a.pendentes === 0) return false;
+      if (filtro === 'conferidos' && a.conferidos === 0) return false;
+      if (!q) return true;
+      return a.numero_animal.toLowerCase().includes(q) || (a.nome_animal ?? '').toLowerCase().includes(q);
+    });
+  }, [animais, filtro, busca]);
+
+  const totais = useMemo(
+    () => ({
+      pendentes: (animais ?? []).reduce((s, a) => s + a.pendentes, 0),
+      conferidos: (animais ?? []).reduce((s, a) => s + a.conferidos, 0),
+      animaisPendentes: (animais ?? []).filter((a) => a.pendentes > 0).length,
+    }),
+    [animais],
+  );
+
+  const indice = filtrados.findIndex((a) => a.animal_id === selecionado);
+  const irPara = (delta: number) => {
+    const alvo = filtrados[indice + delta];
+    if (alvo) selecionar(alvo.animal_id);
+  };
+  const proximoPendente = () => {
+    const lista = animais ?? [];
+    const pos = lista.findIndex((a) => a.animal_id === selecionado);
+    const alvo = [...lista.slice(pos + 1), ...lista.slice(0, Math.max(pos, 0))].find((a) => a.pendentes > 0);
+    if (alvo) selecionar(alvo.animal_id);
+  };
+
+  async function executar(fn: () => PromiseLike<{ error: unknown }>) {
+    setOcupado(true);
+    setErro(null);
+    const { error } = await fn();
+    if (error) setErro(mensagemDeErro(error));
+    await carregarLista();
+    if (selecionado != null) await carregarAnimal(selecionado);
+    setOcupado(false);
+  }
+
+  const marcarOk = (par: Par) =>
+    executar(() => supabase.rpc('revisao_lactacao_marcar_ok', { p_lactacao_id: par.atual.id }));
+  const unir = (par: Par) => {
+    const ok = window.confirm(
+      `Unir a lactação de ${formatarData(par.atual.inicio)} com a de ${formatarData(par.proxima.inicio)}?\n\n` +
+        `A lactação passa a terminar em ${formatarData(par.proxima.fim)} e o total é recalculado. Os controles não mudam. Dá para desfazer depois.`,
+    );
+    if (ok) executar(() => supabase.rpc('revisao_lactacao_unir', { p_lactacao_id: par.atual.id }));
+  };
+  const desfazer = (revisaoId: number) => executar(() => supabase.rpc('revisao_lactacao_desfazer', { p_revisao_id: revisaoId }));
+
+  return (
+    <div className="min-h-svh">
+      <header className="sticky top-0 z-10 border-b border-rule bg-paper">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+          <div>
+            <h1 className="text-base font-semibold text-ink">Casa Bianchi Ovinos · Revisão de lactações</h1>
+            <p className="text-xs text-ink-2">{email}</p>
+          </div>
+          <div className="flex gap-4 text-sm">
+            <span><strong>{totais.pendentes}</strong> <span className="text-ink-2">a conferir</span></span>
+            <span><strong>{totais.conferidos}</strong> <span className="text-ink-2">decisões</span></span>
+            <span><strong>{totais.animaisPendentes}</strong> <span className="text-ink-2">animais pendentes</span></span>
+          </div>
+          <button className={`${botao.leve} ml-auto`} onClick={() => supabase.auth.signOut({ scope: 'local' })}>
+            Sair
+          </button>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[280px_1fr]">
+        <aside className="rounded-card border border-rule bg-paper p-3 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-hidden lg:flex lg:flex-col">
+          <input
+            placeholder="Buscar número ou nome"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="min-h-10 w-full rounded-campo border border-rule-strong bg-paper px-3 text-sm"
+          />
+          <div className="mt-2 flex gap-1 text-xs">
+            {(['pendentes', 'conferidos', 'todos'] as Filtro[]).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFiltro(f)}
+                className={`rounded-pill px-3 py-1.5 font-medium ${filtro === f ? 'bg-ink text-paper' : 'bg-paper-1 text-ink-1 hover:bg-paper-2'}`}
+              >
+                {f === 'pendentes' ? 'A conferir' : f === 'conferidos' ? 'Conferidos' : 'Todos'}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-ink-2">{filtrados.length} animais</p>
+          <ul className="mt-1 max-h-72 overflow-y-auto lg:max-h-none lg:flex-1">
+            {animais === null && <li className="p-2 text-sm text-ink-2">Carregando…</li>}
+            {filtrados.map((a) => (
+              <li key={a.animal_id}>
+                <button
+                  onClick={() => selecionar(a.animal_id)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-campo px-2 py-2 text-left text-sm ${
+                    a.animal_id === selecionado ? 'bg-sage-100' : 'hover:bg-paper-1'
+                  }`}
+                >
+                  <span>
+                    <span className="font-semibold">{a.numero_animal}</span>
+                    {a.nome_animal && <span className="text-ink-2"> · {a.nome_animal}</span>}
+                    {a.status !== 'ativo' && <span className="text-ink-2"> · fora do rebanho</span>}
+                  </span>
+                  {a.pendentes > 0 ? (
+                    <span className="rounded-pill bg-aviso-fundo px-2 text-xs font-semibold text-aviso">{a.pendentes}</span>
+                  ) : (
+                    <span className="text-xs text-sage">✓</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <main className="min-w-0">
+          {erro && <p className="mb-3 rounded-campo bg-erro-fundo px-3 py-2 text-sm text-erro">{erro}</p>}
+          {!det && selecionado != null && <p className="text-ink-2">Carregando animal…</p>}
+          {det && (
+            <FichaAnimal
+              det={det}
+              ocupado={ocupado}
+              onOk={marcarOk}
+              onUnir={unir}
+              onDesfazer={desfazer}
+              onAnterior={indice > 0 ? () => irPara(-1) : undefined}
+              onProximo={indice >= 0 && indice < filtrados.length - 1 ? () => irPara(1) : undefined}
+              onProximoPendente={totais.pendentes > 0 ? proximoPendente : undefined}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export function FichaAnimal({
+  det,
+  ocupado,
+  onOk,
+  onUnir,
+  onDesfazer,
+  onAnterior,
+  onProximo,
+  onProximoPendente,
+}: {
+  det: DetalheAnimal;
+  ocupado: boolean;
+  onOk: (p: Par) => void;
+  onUnir: (p: Par) => void;
+  onDesfazer: (id: number) => void;
+  onAnterior?: () => void;
+  onProximo?: () => void;
+  onProximoPendente?: () => void;
+}) {
+  const pares = montarPares(det);
+  const ultima = revisaoDesfazivel(det);
+  const lacts = [...det.lactacoes].sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const primeiroPendente = pares.find((p) => !p.revisao);
+  const destaque: [number, number] | null = primeiroPendente ? [primeiroPendente.atual.id, primeiroPendente.proxima.id] : null;
+  const unidas = det.revisoes.filter((r) => r.decisao === 'unida');
+  const a = det.animal;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="rounded-card border border-rule bg-paper p-4 shadow-card">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-semibold text-ink">
+              {a.numero}
+              {a.nome && <span className="text-lg font-normal text-ink-1"> · {a.nome}</span>}
+            </h2>
+            <p className="mt-1 text-sm text-ink-2">
+              {[
+                a.categoria ? (CATEGORIA[a.categoria] ?? a.categoria) : null,
+                a.status === 'ativo' ? 'No rebanho' : 'Fora do rebanho',
+                a.raca,
+                a.nascimento ? `nascida em ${formatarData(a.nascimento)}` : null,
+                `${det.crias.length} ${det.crias.length === 1 ? 'parto registrado' : 'partos registrados'}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button className={botao.contorno} disabled={!onAnterior} onClick={onAnterior}>← Anterior</button>
+            <button className={botao.contorno} disabled={!onProximo} onClick={onProximo}>Próximo →</button>
+          </div>
+        </div>
+        <div className="mt-4">
+          <GraficoLactacoes det={det} destaque={destaque} />
+          <p className="mt-1 text-xs text-ink-2">
+            Faixas: lactações (L1, L2…). Pontos: controles em litros. Linha tracejada laranja: parto registrado.
+          </p>
+        </div>
+      </section>
+
+      {pares.length === 0 && unidas.length === 0 && (
+        <p className="rounded-card border border-rule bg-paper p-4 text-sm text-ink-1">Nenhum par a conferir neste animal.</p>
+      )}
+
+      {pares.map((p) => {
+        const n = lacts.findIndex((l) => l.id === p.atual.id) + 1;
+        return (
+          <section
+            key={`${p.atual.id}-${p.proxima.id}`}
+            className={`rounded-card border bg-paper p-4 ${p.revisao ? 'border-rule' : 'border-aviso shadow-card'}`}
+          >
+            <h3 className="font-semibold text-ink">
+              L{n} → L{n + 1}
+              {p.revisao && <span className="ml-2 rounded-pill bg-sage-100 px-2 py-0.5 text-xs font-semibold text-sage">Conferida: está certa</span>}
+            </h3>
+            <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              <Linha rotulo={`L${n}`} valor={`${formatarData(p.atual.inicio)} a ${formatarData(p.atual.fim)} · ${p.atual.dias ?? '–'} dias · ${formatarNumero(p.atual.total, 0)} L`} />
+              <Linha rotulo={`L${n + 1}`} valor={`${formatarData(p.proxima.inicio)} a ${formatarData(p.proxima.fim)} · ${p.proxima.dias ?? '–'} dias · ${formatarNumero(p.proxima.total, 0)} L`} />
+              <Linha rotulo={`Último controle da L${n}`} valor={p.ultimoControle ? `${formatarData(p.ultimoControle.data)} · ${formatarNumero(p.ultimoControle.litros, 2)} L` : '–'} />
+              <Linha rotulo={`Primeiro controle da L${n + 1}`} valor={p.primeiroControle ? `${formatarData(p.primeiroControle.data)} · ${formatarNumero(p.primeiroControle.litros, 2)} L` : '–'} />
+              <Linha rotulo="Intervalo entre os dois controles" valor={p.diasEntreControles != null ? `${p.diasEntreControles} dias` : '–'} forte />
+              <Linha
+                rotulo="Parto registrado entre as duas"
+                valor={p.partosEntre.length ? p.partosEntre.map((c) => `cria ${c.numero} em ${formatarData(c.nascimento)}`).join(', ') : 'Nenhum'}
+                forte
+              />
+            </dl>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {p.revisao ? (
+                ultima?.id === p.revisao.id && (
+                  <button className={botao.leve} disabled={ocupado} onClick={() => onDesfazer(p.revisao!.id)}>
+                    Desfazer
+                  </button>
+                )
+              ) : (
+                <>
+                  <button className={botao.contorno} disabled={ocupado} onClick={() => onOk(p)}>
+                    Está certa
+                  </button>
+                  <button className={botao.solido} disabled={ocupado} onClick={() => onUnir(p)}>
+                    Unir com a próxima
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        );
+      })}
+
+      {unidas.length > 0 && (
+        <section className="rounded-card border border-rule bg-paper p-4">
+          <h3 className="font-semibold text-ink">Lactações unidas neste animal</h3>
+          <ul className="mt-2 flex flex-col gap-1 text-sm">
+            {unidas.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2">
+                <span>
+                  A lactação de {formatarData(r.inicio)} foi unida com a de {formatarData(r.prox_inicio)} em {formatarData(r.em)}.
+                </span>
+                {ultima?.id === r.id && (
+                  <button className={botao.leve} disabled={ocupado} onClick={() => onDesfazer(r.id)}>
+                    Desfazer
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!primeiroPendente && onProximoPendente && (
+        <div>
+          <button className={botao.solido} onClick={onProximoPendente}>Próximo animal a conferir →</button>
+        </div>
+      )}
+
+      <section className="rounded-card border border-rule bg-paper p-4">
+        <h3 className="font-semibold text-ink">Todas as lactações e controles</h3>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead>
+              <tr className="border-b border-rule text-left text-xs text-ink-2">
+                <th className="py-2 pr-3">Lactação</th>
+                <th className="py-2 pr-3">Início</th>
+                <th className="py-2 pr-3">Fim</th>
+                <th className="py-2 pr-3 text-right">Dias</th>
+                <th className="py-2 pr-3 text-right">Total (L)</th>
+                <th className="py-2 pr-3 text-right">Média corrigida</th>
+                <th className="py-2">Início marcado por</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lacts.map((l, i) => (
+                <tr key={l.id} className="border-b border-rule align-top">
+                  <td className="py-2 pr-3 font-semibold">L{i + 1}</td>
+                  <td className="py-2 pr-3">{formatarData(l.inicio)}</td>
+                  <td className="py-2 pr-3">{formatarData(l.fim)}</td>
+                  <td className="py-2 pr-3 text-right">{l.dias ?? '–'}</td>
+                  <td className="py-2 pr-3 text-right">{formatarNumero(l.total, 0)}</td>
+                  <td className="py-2 pr-3 text-right">{formatarNumero(l.media_corrigida, 2)}</td>
+                  <td className="py-2">
+                    {ORIGEM[l.metodo ?? ''] ?? 'Aplicativo'}
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-bay">{controlesDa(l, det.controles).length} controles</summary>
+                      <ul className="mt-1 text-xs text-ink-1">
+                        {controlesDa(l, det.controles).map((c) => (
+                          <li key={c.data}>
+                            {formatarData(c.data)} · {formatarNumero(c.litros, 2)} L
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Linha({ rotulo, valor, forte }: { rotulo: string; valor: string; forte?: boolean }) {
+  return (
+    <div>
+      <dt className="text-xs text-ink-2">{rotulo}</dt>
+      <dd className={forte ? 'font-semibold text-ink' : 'text-ink-1'}>{valor}</dd>
+    </div>
+  );
+}
