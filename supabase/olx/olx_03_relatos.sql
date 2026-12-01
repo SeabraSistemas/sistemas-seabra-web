@@ -21,6 +21,9 @@ create table if not exists public.olx_relatos (
   resolvido_em  timestamptz
 );
 
+-- A lista do admin vem sem a imagem; esta coluna diz se há print sem ler o print.
+alter table public.olx_relatos add column if not exists tem_imagem boolean generated always as (imagem is not null) stored;
+
 create index if not exists olx_relatos_criado on public.olx_relatos (criado_em desc);
 create index if not exists olx_relatos_cliente on public.olx_relatos (cliente_id, criado_em desc);
 
