@@ -9,7 +9,17 @@ function olxDetectarBloqueio() {
   const t = (document.body?.innerText || '').slice(0, 4000);
   const m = t.match(/Sorry, you have been blocked|you are unable to access|captcha|verifique que voc[êe] [ée] humano|verifying you are human|checking your browser|confirme que voc[êe] n[ãa]o [ée] um rob[ôo]/i);
   if (m) return m[0];
-  if (document.querySelector('iframe[src*="captcha"], iframe[src*="challenge"]')) return 'captcha na página';
+  // Só conta verificação que aparece de verdade na tela. O reCAPTCHA invisível (size=invisible) e widgets escondidos
+  // ou minúsculos rodam em muita página sem pedir nada a ninguém: contá-los parava o robô à toa (Chrome B, 01/12/2026).
+  for (const f of document.querySelectorAll('iframe[src*="captcha"], iframe[src*="challenge"]')) {
+    if (/[?&#]size=invisible/i.test(f.src)) continue;
+    const r = f.getBoundingClientRect();
+    const s = getComputedStyle(f);
+    if (r.width < 100 || r.height < 50 || s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+    let origem = '';
+    try { const u = new URL(f.src); origem = `${u.hostname}${u.pathname}`.slice(0, 80); } catch (e) {}
+    return `captcha na página (${origem || 'iframe'}, ${Math.round(r.width)}x${Math.round(r.height)})`;
+  }
   return null;
 }
 
