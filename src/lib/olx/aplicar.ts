@@ -22,6 +22,16 @@ export function ehSugestaoDaOlx(url: string): boolean {
   return /^https:\/\/www\.olx\.com\.br\/vi\/\d+(?:[/?#]|$)/.test(url);
 }
 
+/** Como veio um card que a leitura não entendeu: endereço sem parâmetros, tamanho e começo do texto (diagnóstico). */
+export function amostraDeCard(url: string, texto: string): string {
+  let onde = url.slice(0, 120);
+  try {
+    const u = new URL(url);
+    onde = `${u.hostname}${u.pathname}`.slice(0, 120);
+  } catch {}
+  return `${onde} | ${texto.length} car. | ${texto.trim().replace(/\s*\n\s*/g, ' / ').slice(0, 80)}`;
+}
+
 /** Soma uma página ao placar da rodada (sem `antes`, a página abre uma rodada nova). */
 export function somarLeitura(antes: LeituraBusca | undefined, pagina: Omit<LeituraBusca, 'em' | 'porPagina'>, agora: number): LeituraBusca {
   const b = antes ?? { em: agora, porPagina: [], lidos: 0, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 };
@@ -35,6 +45,7 @@ export function somarLeitura(antes: LeituraBusca | undefined, pagina: Omit<Leitu
     jaConhecidos: b.jaConhecidos + pagina.jaConhecidos,
     novos: b.novos + pagina.novos,
     prontos: b.prontos + pagina.prontos,
+    amostrasIlegiveis: [...(b.amostrasIlegiveis ?? []), ...(pagina.amostrasIlegiveis ?? [])].slice(0, 3),
   };
 }
 
@@ -52,7 +63,9 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
   const todos = cards.slice(0, 200);
   const sugestoes = todos.filter((c) => ehSugestaoDaOlx(String(c.url))).length;
   const lidos = todos.filter((c) => !ehSugestaoDaOlx(String(c.url)));
-  const anuncios = lidos.map((c) => parseCard(String(c.url), String(c.texto).slice(0, 2000), agora)).filter((a) => a !== null);
+  const lidosComCard = lidos.map((c) => ({ c, a: parseCard(String(c.url), String(c.texto).slice(0, 2000), agora) }));
+  const anuncios = lidosComCard.map((x) => x.a).filter((a) => a !== null);
+  const amostrasIlegiveis = lidosComCard.filter((x) => x.a === null).slice(0, 3).map((x) => amostraDeCard(String(x.c.url), String(x.c.texto)));
   const doLugar = cidadesDaPagina(busca.montada, pagina);
   const regras = doLugar ? { ...busca.regras, cidades: [] } : busca.regras;
   let jaConhecidos = 0;
@@ -84,7 +97,7 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
     },
     agora,
   );
-  const desta: Omit<LeituraBusca, 'em' | 'porPagina'> = { lidos: anuncios.length, ilegiveis: lidos.length - anuncios.length, sugestoes, foraDoLugar, jaConhecidos, novos: r.novos, prontos: r.aFila };
+  const desta: Omit<LeituraBusca, 'em' | 'porPagina'> = { lidos: anuncios.length, ilegiveis: lidos.length - anuncios.length, sugestoes, foraDoLugar, jaConhecidos, novos: r.novos, prontos: r.aFila, amostrasIlegiveis };
   await atualizarEstado(clienteId, (e) => ({
     ...e,
     leituras: { ...e.leituras, [buscaId]: somarLeitura(agora - (e.ultimaBuscaEm[buscaId] ?? 0) > NOVA_RODADA_MS ? undefined : e.leituras[buscaId], desta, agora) },

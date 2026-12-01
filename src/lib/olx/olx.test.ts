@@ -255,14 +255,14 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.equal((await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000')], AGORA)).novos, 0, 'não repete anúncio');
   assert.equal((await a.lerEstadoRobo(C)).ultimaBuscaEm.b1, AGORA);
   // placar da rodada: as duas páginas vieram juntas (mesma rodada) e somam
-  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1 });
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1, amostrasIlegiveis: [] });
   // rodada seguinte (mais de 5 min depois) recomeça o placar; card sem título não entra; a vitrine
   // "Você pode gostar de…" (link /vi/<número>, de outro estado e preço) não vira anúncio nem conta como ilegível
   const sugestao = { url: 'https://www.olx.com.br/vi/1557155578?lis=listing_x', texto: 'Vara de pesca para molinete Starmex Carbon\nFrete grátis\nR$ 190\n30/11/2026, 8:15\nTaubaté - SP' };
   assert.equal(ap.ehSugestaoDaOlx(sugestao.url), true);
   assert.equal(ap.ehSugestaoDaOlx('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/vara-pescar-1553182149'), false);
   await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), { url: 'https://sc.olx.com.br/x', texto: '' }, sugestao], AGORA + 60 * 60_000);
-  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, sugestoes: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0 });
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, sugestoes: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0, amostrasIlegiveis: ['sc.olx.com.br/x | 0 car. | '] });
   assert.ok(!(await a.lerLeads(C)).some((l) => l.id === '1557155578'), 'sugestão da OLX não entra na lista');
   assert.deepEqual(await a.lerLeads('c_outro'), [], 'o funil é de cada cliente');
   assert.equal((await ap.aplicarBusca('c_outro', 'b1', [card('1000009', '1')], AGORA)).novos, 0, 'busca de outro cliente não existe para este');

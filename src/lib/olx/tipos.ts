@@ -187,6 +187,8 @@ export interface LeituraBusca {
   ilegiveis: number;
   /** Cards da vitrine "Você pode gostar de…" (fora da busca): ignorados, só contados. */
   sugestoes: number;
+  /** Até 3 cards que a leitura não entendeu, como vieram (endereço sem parâmetros, tamanho, começo do texto). */
+  amostrasIlegiveis?: string[];
   /** De outra cidade que a OLX misturou na página: nem entram na lista. */
   foraDoLugar: number;
   /** Já estavam na lista de rodadas anteriores. */
