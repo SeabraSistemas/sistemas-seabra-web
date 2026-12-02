@@ -70,6 +70,8 @@ export function GraficoBarras({
         tick={{ fill: tema.eixo, fontSize: tema.fonte }}
         interval={0}
         tickMargin={10}
+        // O padrão do recharts (30 px) corta o rótulo na fonte do tema escuro (22 px).
+        height={tema.fonte + 20}
       />
       <YAxis
         domain={dominio}
