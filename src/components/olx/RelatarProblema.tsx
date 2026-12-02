@@ -8,14 +8,12 @@ import { naoLidos, type Recado } from '@/lib/olx/recados';
 import { MAX_IMAGEM_RELATO, MAX_TEXTO_RELATO, type TipoRelato } from '@/lib/olx/relatos';
 
 const CAB = { 'Content-Type': 'application/json', 'x-olx': '1' };
-const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
 
 /** O que muda na janela entre relatar um bug e sugerir uma melhoria. */
-const POR_TIPO: Record<TipoRelato, { escolha: string; Icone: typeof Bug; intro: string; pergunta: string; exemplo: string; recebido: string }> = {
+const POR_TIPO: Record<TipoRelato, { escolha: string; Icone: typeof Bug; pergunta: string; exemplo: string; recebido: string }> = {
   bug: {
     escolha: 'Relatar um bug',
     Icone: Bug,
-    intro: 'Conte o que aconteceu e, se puder, mande um print da tela: ajuda a achar o problema mais rápido. Eu já recebo junto em que aba você estava e como está o seu robô.',
     pergunta: 'O que aconteceu?',
     exemplo: 'Ex.: cliquei em Salvar e a busca sumiu.',
     recebido: 'Recebi. Vou olhar e te dou retorno.',
@@ -23,7 +21,6 @@ const POR_TIPO: Record<TipoRelato, { escolha: string; Icone: typeof Bug; intro: 
   melhoria: {
     escolha: 'Sugerir uma melhoria',
     Icone: Lightbulb,
-    intro: 'Conte o que você gostaria que o robô ou o painel fizesse. Se ajudar, mande um print da parte que quer mudar.',
     pergunta: 'O que você quer melhorar?',
     exemplo: 'Ex.: queria escolher um horário diferente para cada busca.',
     recebido: 'Recebi a sua ideia. Vou avaliar e te dou retorno.',
@@ -322,7 +319,6 @@ export function RelatarProblema({ aba, api, recados, atualizar }: { aba: string;
                 );
               })}
             </div>
-            <p className={texto}>{t.intro}</p>
 
             <div className="space-y-2">
               <span className="text-xs font-medium text-muted-foreground">Print da tela (opcional)</span>
@@ -347,12 +343,6 @@ export function RelatarProblema({ aba, api, recados, atualizar }: { aba: string;
                   <input ref={arquivo} type="file" accept="image/*" className="hidden" onChange={(e) => usarArquivo(e.target.files?.[0])} />
                 </div>
               )}
-              {!imagem && (
-                <p className="text-justify text-xs text-muted-foreground hyphens-auto">
-                  {podeTela ? 'O Chrome pergunta se pode compartilhar esta guia: escolha Compartilhar. Ele tira só uma foto e para. ' : ''}Também dá para colar uma imagem aqui (Cmd+V ou
-                  Ctrl+V).
-                </p>
-              )}
             </div>
 
             <div className="space-y-1">
@@ -373,7 +363,6 @@ export function RelatarProblema({ aba, api, recados, atualizar }: { aba: string;
                 onChange={(e) => setRelato(e.target.value)}
               />
               {ouvindo && <p className={cn('text-xs', parcial ? 'text-foreground/70' : 'text-muted-foreground')}>{parcial || 'Ouvindo… pode falar.'}</p>}
-              {!podeDitar && <p className="text-xs text-muted-foreground">Para falar em vez de digitar, use o ditado do teclado do seu aparelho.</p>}
             </div>
 
             {msg && <p className={cn('text-sm', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</p>}
