@@ -518,6 +518,32 @@ export const plano2027: Apresentacao = {
       nota: 'Receita bruta. O Simples começa em 6% ou em 15,5%, conforme o anexo que o contador confirmar.',
     },
     {
+      id: 'cautelosa',
+      tipo: 'numeros',
+      titulo: 'A conta mais cautelosa',
+      lead: 'O relatório da pesquisa refez o cenário base com menos projetos e teto de 130 horas por mês.',
+      numeros: [
+        {
+          rotulo: 'Sem o Sebraetec, em 2027',
+          valor: '147',
+          unidade: 'mil reais',
+          detalhe: '103 horas por mês',
+        },
+        {
+          rotulo: 'Com o Sebraetec, em 2027',
+          valor: '182',
+          unidade: 'mil reais',
+          detalhe: '125 horas por mês',
+        },
+        {
+          rotulo: 'Renda que se repete, em dezembro',
+          valor: '11,2',
+          unidade: 'mil/mês',
+          detalhe: '8 mensais de R$ 900 e 100 do pacote',
+        },
+      ],
+    },
+    {
       id: 'horas',
       tipo: 'topicos',
       titulo: 'O limite são as minhas horas',
@@ -668,6 +694,10 @@ export const plano2027: Apresentacao = {
         {
           texto: 'Provável: de R$ 179 mil a R$ 235 mil',
           detalhe: 'E 2028 começa com R$ 10 mil por mês que se repetem',
+        },
+        {
+          texto: 'Na conta mais cautelosa: de R$ 147 mil a R$ 182 mil',
+          detalhe: 'O mesmo cenário, com menos projetos e 8 clientes mensais',
         },
         {
           texto: 'Se tudo andar: de R$ 396 mil a R$ 531 mil',
