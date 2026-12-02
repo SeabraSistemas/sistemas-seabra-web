@@ -63,6 +63,10 @@ export const plano2027: Apresentacao = {
           texto: 'O Sebraetec ajuda, mas o plano fica de pé sem ele',
           detalhe: 'Ele traz o cliente pronto e paga menos por hora',
         },
+        {
+          texto: 'O Sistema Seabra vai para o Brasil inteiro',
+          detalhe: 'Marketing para todos os ruminantes, com microchips e leitores',
+        },
       ],
     },
     { id: 'agenda', tipo: 'agenda', titulo: 'O caminho' },
@@ -590,7 +594,235 @@ export const plano2027: Apresentacao = {
       ],
     },
 
-    /* ── 06 Como eu começo ────────────────────────────────────────────── */
+    /* ── 06 O Sistema Seabra no Brasil inteiro ────────────────────────── */
+    {
+      id: 'd-sistema',
+      tipo: 'divisor',
+      titulo: 'O Sistema Seabra no Brasil inteiro',
+      subtitulo: 'Marketing para todos os ruminantes, com os microchips e leitores junto.',
+    },
+    {
+      id: 'provado',
+      tipo: 'numeros',
+      titulo: 'O que o sistema já provou em 2026',
+      lead: 'Contagem do próprio sistema em 02/12/2026.',
+      numeros: [
+        {
+          rotulo: 'Animais no sistema',
+          valor: '56,8',
+          unidade: 'mil',
+          detalhe: '34 mil bovinos, 14 mil ovinos, 9 mil caprinos',
+        },
+        {
+          rotulo: 'Fazendas com rebanho',
+          valor: '46',
+          unidade: 'fazendas',
+          detalhe: 'Pequenos ruminantes e bovinos de corte',
+        },
+        {
+          rotulo: 'Assinaturas ativas',
+          valor: '37',
+          unidade: 'ativas',
+          detalhe: '29 de pequenos ruminantes e 8 de bovinos',
+        },
+      ],
+    },
+    {
+      id: 'brasil',
+      tipo: 'numeros',
+      titulo: 'O tamanho do Brasil',
+      lead: 'Rebanho de 2025, pelo IBGE. Quase todo caprino e três quartos dos ovinos estão no Nordeste.',
+      numeros: [
+        {
+          rotulo: 'Bovinos, de corte e de leite',
+          valor: '234',
+          unidade: 'milhões',
+          detalhe: '36,7 bilhões de litros de leite',
+        },
+        {
+          rotulo: 'Ovinos',
+          valor: '22,3',
+          unidade: 'milhões',
+          detalhe: '76% no Nordeste',
+        },
+        {
+          rotulo: 'Caprinos',
+          valor: '13,5',
+          unidade: 'milhões',
+          detalhe: '97% no Nordeste',
+        },
+      ],
+    },
+    {
+      id: 'publicos',
+      tipo: 'tabela',
+      titulo: 'Um sistema, quatro públicos',
+      colunas: ['Público', 'Onde está o rebanho', 'O que eu mostro primeiro'],
+      linhas: [
+        ['Caprinos', 'Nordeste e Sudeste', 'Controle leiteiro e genealogia'],
+        ['Ovinos', 'Nordeste e Rio Grande do Sul', 'Peso, ganho e desmame'],
+        ['Bovinos de corte', 'Centro-Oeste, Norte e Minas', 'Manejo, pesagem e ganho por lote'],
+        ['Vaca leiteira', 'Minas, Sul e Goiás', 'Controle leiteiro e reprodução'],
+      ],
+      nota: 'A vaca leiteira entra no sistema em 2027. Os microchips e leitores servem aos quatro públicos.',
+    },
+    {
+      id: 'diagnostico',
+      tipo: 'topicos',
+      titulo: 'Por que eu não chego em gente nova',
+      itens: [
+        {
+          texto: 'O Instagram fala com quem já me segue',
+          detalhe: 'São 1.900 seguidores; o Reel de propaganda de outubro não passou de 10 visualizações',
+        },
+        {
+          texto: 'O produtor procura orientação técnica em vídeo',
+          detalhe: 'Em 2025, 61% usavam o YouTube para isso e 96% decidiam negócio pelo WhatsApp',
+        },
+        {
+          texto: 'O site não mostra o preço da assinatura',
+          detalhe: 'Quem chega pelo vídeo precisa ver o preço e testar sem falar comigo',
+        },
+        {
+          texto: 'Em 2026 o esforço foi para o produto',
+          detalhe: 'O sistema está provado no campo; agora falta mostrar',
+        },
+      ],
+    },
+    {
+      id: 'conteudo',
+      tipo: 'colunas',
+      titulo: 'O plano de conteúdo',
+      colunas: [
+        {
+          titulo: 'Instagram',
+          subtitulo: '1 Reel de dica por dia',
+          itens: [
+            'Gancho em 1 segundo e 3 passos',
+            'Imagem de campo, de 15 a 20 segundos',
+            'Fecho pedindo para salvar e enviar',
+            'Anúncio só no Reel que já rendeu sozinho',
+          ],
+        },
+        {
+          titulo: 'YouTube',
+          subtitulo: '1 vídeo por semana',
+          itens: [
+            'Manejo explicado por veterinário',
+            'O sistema aparece resolvendo o problema',
+            'Título com a pergunta que o produtor digita',
+            'Cada vídeo vira 3 ou 4 Reels',
+          ],
+        },
+        {
+          titulo: 'WhatsApp',
+          subtitulo: 'Onde a venda fecha',
+          itens: [
+            'Todo vídeo leva para a conversa',
+            'Demonstração de 15 minutos por chamada',
+            'Plano grátis para começar a usar',
+            'Aviso antes do vencimento, que já roda',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'semana',
+      tipo: 'tabela',
+      titulo: 'A semana de conteúdo',
+      colunas: ['Dia', 'Público', 'Exemplo de tema'],
+      linhas: [
+        ['Segunda', 'Caprinos', 'Qual cabra dá lucro? Três anotações'],
+        ['Terça', 'Ovinos', 'Cordeiro nasceu fraco: o que fazer'],
+        ['Quarta', 'Bovinos de corte', 'Quanto o lote ganhou de peso no mês'],
+        ['Quinta', 'Vaca leiteira', 'Quanto custa produzir 1 litro de leite'],
+        ['Sexta', 'Identificação', 'Brinco eletrônico: vale a pena?'],
+      ],
+      nota: 'Toda dica técnica passa por mim antes de publicar. No sábado, o vídeo mais longo do YouTube.',
+    },
+    {
+      id: 'chips',
+      tipo: 'topicos',
+      titulo: 'Microchips e leitores',
+      itens: [
+        {
+          texto: 'O catálogo já está no site',
+          detalhe: 'Microchip a R$ 8,60, leitor de mão a R$ 280 e leitor bastão a R$ 4.950',
+        },
+        {
+          texto: 'A identificação do boi vira obrigação aos poucos',
+          detalhe: 'Em 2027 para fêmeas vacinadas contra brucelose; até 2032 para todo o rebanho',
+        },
+        {
+          texto: 'A regra do boi pede brinco ou botton eletrônico',
+          detalhe: 'Falta conferir se o leitor e o catálogo atendem a esse padrão',
+        },
+        {
+          texto: 'O leitor abre a porta do sistema',
+          detalhe: 'Quem lê o animal precisa de um lugar para guardar a leitura',
+        },
+        {
+          texto: 'Prospecção por quem já reúne os produtores',
+          detalhe: 'Associações de raça, leilões, lojas agropecuárias e veterinários de campo',
+        },
+      ],
+    },
+    {
+      id: 'valor-cliente',
+      tipo: 'numeros',
+      titulo: 'Quanto vale cada cliente novo',
+      lead: 'Dez fazendas novas de boi somam R$ 44 mil por ano; dez assinaturas Pro, R$ 18 mil.',
+      numeros: [
+        {
+          rotulo: 'Boi, até 3 fazendas',
+          valor: '4,4',
+          unidade: 'mil/ano',
+          detalhe: 'R$ 370 por mês; R$ 3.774 na anuidade',
+        },
+        {
+          rotulo: 'Pro de pequenos ruminantes',
+          valor: '1,8',
+          unidade: 'mil/ano',
+          detalhe: 'R$ 150 por mês; R$ 1.530 no plano anual',
+        },
+        {
+          rotulo: 'Leitor de mão e 100 microchips',
+          valor: '1,1',
+          unidade: 'mil reais',
+          detalhe: 'Venda única, que abre a conversa',
+        },
+      ],
+    },
+    {
+      id: 'marketing-90',
+      tipo: 'topicos',
+      titulo: 'Os primeiros 90 dias do marketing',
+      estilo: 'passos',
+      itens: [
+        {
+          texto: 'Chamar de volta as 13 assinaturas vencidas',
+          detalhe: 'Mensagem pessoal no WhatsApp, antes de qualquer anúncio',
+        },
+        {
+          texto: 'Pôr o preço e o plano grátis no site',
+          detalhe: 'Para o vídeo ter para onde mandar o produtor',
+        },
+        {
+          texto: 'Gravar 3 telas do sistema e 3 falas minhas',
+          detalhe: 'É o material que falta para um mês de Reels',
+        },
+        {
+          texto: 'Publicar 1 Reel por dia e 1 vídeo por semana',
+          detalhe: 'Medir alcance fora dos seguidores, conversas e testes',
+        },
+        {
+          texto: 'Montar a lista de prospecção dos leitores',
+          detalhe: 'Associações, leilões, lojas agropecuárias e veterinários',
+        },
+      ],
+    },
+
+    /* ── 07 Como eu começo ────────────────────────────────────────────── */
     {
       id: 'd-comeco',
       tipo: 'divisor',
@@ -677,6 +909,10 @@ export const plano2027: Apresentacao = {
         {
           texto: 'Se o pacote de R$ 39,90 continua na rua em 2027',
           detalhe: 'Ele rende R$ 11 mil no ano e toma tempo de visita',
+        },
+        {
+          texto: 'Quantas horas por semana vão para o marketing',
+          detalhe: 'Gravar, publicar e responder disputam as mesmas horas',
         },
         {
           texto: 'Quando eu chamo um segundo desenvolvedor',
