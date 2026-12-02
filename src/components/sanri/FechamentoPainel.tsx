@@ -7,7 +7,8 @@ import {
   ANOS,
   CAUSAS_CRIAS_2026,
   CONTROLES,
-  META_LEITE,
+  FUNIL,
+  LEITE_ANO,
   MORTALIDADE,
   PESO_NASCER,
   POR_FASE,
@@ -18,6 +19,7 @@ import {
   type Linha,
 } from '@/lib/sanri/fechamento-2026';
 import { REFERENCIAS, REF_TEXTO } from '@/lib/sanri/fechamento-referencias';
+import { FechamentoApresentacao } from './FechamentoApresentacao';
 import { cn } from '@/lib/utils';
 
 const VERDE = '#3f5a4a';
@@ -151,7 +153,7 @@ function GraficoControles() {
 
 /* ---------- destaques ---------- */
 const DESTAQUES: { valor: string; titulo: string; antes: string; ref?: string }[] = [
-  { valor: '2,9%', titulo: 'mortalidade de matrizes no ano', antes: '6,3% em 2025 e 7,3% em 2024', ref: 'EUA: 7,2% ao ano [15]' },
+  { valor: '2,9%', titulo: 'mortalidade de matrizes no ano', antes: '6,3% em 2025 e 7,3% em 2024', ref: 'EUA: 7,2% ao ano [12]' },
   {
     valor: '322 dias',
     titulo: 'intervalo entre partos (mediana)',
@@ -171,8 +173,18 @@ const DESTAQUES: { valor: string; titulo: string; antes: string; ref?: string }[
 
 /* ---------- metas propostas para 2027 ---------- */
 const METAS: { indicador: string; atual: string; meta: string; base: string }[] = [
-  { indicador: 'Mortalidade de cabritas de 2 a 60 dias', atual: '11,8%', meta: 'até 7%', base: 'Nível brasileiro até a desmama [11]' },
-  { indicador: 'Inseminação artificial: prenhez no DG', atual: '26%', meta: '45% ou mais', base: 'Piso da IA cervical no Brasil [8]' },
+  {
+    indicador: 'Mortalidade de cabritas no berçário (2 a 60 dias)',
+    atual: '11,8%',
+    meta: 'de 7% a 10%',
+    base: 'Brasil: 6,9% [8]; acima de 10% é alerta [7, 9]',
+  },
+  {
+    indicador: 'Cabras abaixo do corte em 2 dos 3 primeiros controles',
+    atual: 'seguiam até 151 DEL',
+    meta: 'sair no 3º controle',
+    base: 'Corte de 2,0 L (primípara) e 2,3 L (multípara)',
+  },
   { indicador: 'Idade ao primeiro parto (mediana)', atual: '17,5 meses', meta: 'até 15 meses', base: 'Cobrir com 35 kg aos 8–9 meses [6]' },
   {
     indicador: 'Produção das primíparas em relação às multíparas',
@@ -180,26 +192,42 @@ const METAS: { indicador: string; atual: string; meta: string; base: string }[] 
     meta: 'até 8% abaixo',
     base: 'Diferença média no Capragene [1]',
   },
-  { indicador: 'Mortalidade de matrizes', atual: '2,9%', meta: 'manter abaixo de 5%', base: 'EUA: 7,2% ao ano [15]' },
+  { indicador: 'Mortalidade de matrizes', atual: '2,9%', meta: 'manter abaixo de 5%', base: 'EUA: 7,2% ao ano [12]' },
   { indicador: 'Intervalo entre partos (mediana)', atual: '322 dias', meta: 'manter até 365 dias', base: 'Meta de 10 a 12 meses [4]' },
-  { indicador: 'CCS do tanque', atual: '692 mil (nov/2025)', meta: 'abaixo de 750 mil', base: 'Faixa boa para tanque [16]' },
-  { indicador: 'Gordura do leite', atual: '2,75% (nov/2025)', meta: '3,0% ou mais', base: 'Mínimo da IN 37/2000 [17]' },
+  { indicador: 'CCS do tanque (mediana)', atual: '1.268 mil', meta: 'abaixo de 1 milhão', base: 'Meta do laudo; boa abaixo de 750 mil [13]' },
+  { indicador: 'CBT do tanque', atual: '5 de 5 até 25 mil', meta: 'manter até 25 mil', base: 'Padrão americano: 100 mil [16]' },
   { indicador: 'Cabritas pesadas na desmama', atual: 'nenhuma até 76 dias', meta: 'todas', base: 'Medir o ganho no aleitamento' },
 ];
 
 export function FechamentoPainel() {
+  const [apresentando, setApresentando] = useState(false);
   return (
     <div lang="pt-BR" className="flex min-w-0 flex-col gap-6 [&_li]:text-justify [&_li]:hyphens-auto [&_p]:text-justify [&_p]:hyphens-auto">
-      <header className="flex flex-col gap-1">
-        <span className="t-mono text-ink-2">Capril Sanri · indicadores de 2024 a 2026 · dados até 30/11/2026</span>
-        <h1 className="text-2xl font-bold text-ink">Fechamento do ano · 2026</h1>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="t-mono text-ink-2">Capril Sanri · indicadores de 2024 a 2026 · dados até 30/11/2026</span>
+          <h1 className="text-2xl font-bold text-ink">Fechamento do ano · 2026</h1>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            setApresentando(true);
+            // Tela cheia só pode ser pedida no clique do usuário.
+            const alvo = e.currentTarget.ownerDocument.documentElement;
+            void alvo.requestFullscreen?.().catch(() => {});
+          }}
+          className="rounded-pill bg-ink px-5 py-2.5 text-sm font-semibold text-paper hover:opacity-90"
+        >
+          ▶ Apresentar
+        </button>
       </header>
+      {apresentando && <FechamentoApresentacao destaques={DESTAQUES} metas={METAS} onFechar={() => setApresentando(false)} />}
 
       <section className={card}>
         <p>
           Este fechamento reúne os indicadores zootécnicos do Capril Sanri em 2026, comparados com 2024 e 2025: produção de leite, reprodução, crescimento
-          das cabritas, mortalidade e qualidade do leite. Todos os números saem dos registros do sistema (controle leiteiro, partos, diagnósticos de gestação,
-          inseminações, pesagens e óbitos), calculados a partir do histórico de cada animal. Ao lado de cada indicador está a referência da literatura técnica para caprinos
+          das cabritas, mortalidade e qualidade do leite. Os números saem dos registros do sistema (controle leiteiro, partos, diagnósticos de gestação,
+          pesagens e óbitos), calculados a partir do histórico de cada animal, e dos laudos de análise do leite do tanque. Ao lado de cada indicador está a referência da literatura técnica para caprinos
           leiteiros; o número entre colchetes indica a fonte na lista do fim da página.
         </p>
         <p>
@@ -227,35 +255,30 @@ export function FechamentoPainel() {
         <h2 className="text-lg font-bold">Pontos para discutir com a equipe</h2>
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <b>Mortalidade das cabritas no aleitamento.</b> De 2 a 60 dias morreram 11,8% das cabritas de 2026 e 15,7% das de 2025, contra 9,9% em 2024. O
-            quadro piorou nas últimas semanas: das {ALERTA_CRIAS.nascidas} cabritas nascidas desde {ALERTA_CRIAS.nascidasDesde}, {ALERTA_CRIAS.mortas}{' '}
-            morreram, e {ALERTA_CRIAS.clostridiose} dos {ALERTA_CRIAS.mortasDesde1510} óbitos de cabritas desde 15/10 têm suspeita de clostridiose. A última
-            vacinação contra clostridioses registrada no sistema é de {ALERTA_CRIAS.ultimaVacinaClostridiose}. A literatura trata perdas acima de 10% na recria
-            como sinal de alerta [10, 12], e no Brasil já se registrou 6,9% do nascimento à desmama [11]. Conferir a vacinação das matrizes no pré-parto, a
-            colostragem nas primeiras horas, a vacinação das cabritas e confirmar a causa por necropsia. Em fazendas leiteiras da Alemanha, morreram menos
-            cabritos onde se confere a ingestão de colostro e se suplementa vitamina E e selênio [13].
+            <b>Mortalidade no berçário: a meta é ficar entre 7% e 10%.</b> De 2 a 60 dias morreram 11,8% das cabritas de 2026 e 15,7% das de 2025, contra
+            9,9% em 2024. O quadro piorou nas últimas semanas: das {ALERTA_CRIAS.nascidas} cabritas nascidas desde {ALERTA_CRIAS.nascidasDesde},{' '}
+            {ALERTA_CRIAS.mortas} morreram. A literatura trata perdas acima de 10% na recria como sinal de alerta [7, 9], e no Brasil já se registrou 6,9% do
+            nascimento à desmama [8]. Vale acompanhar de perto a colostragem nas primeiras horas, a higiene do aleitamento e o ambiente da maternidade, e
+            confirmar a causa dos óbitos por necropsia. Em fazendas leiteiras da Alemanha, morreram menos cabritos onde se confere a ingestão de colostro e se
+            suplementa vitamina E e selênio [10].
+          </li>
+          <li>
+            <b>Seleção nos três primeiros controles.</b> O corte de descarte já combinado vale desde o começo da lactação: 2,0 L/dia na primípara e 2,3 L/dia
+            na multípara, sempre em dois controles seguidos. De 2024 a 2026, {FUNIL.sinalizadas} das {FUNIL.lactacoes} lactações ficaram abaixo do corte em
+            dois dos três primeiros controles. Essas cabras produziram {num(FUNIL.media3.sinalizadas, 1)} L/dia nos três primeiros controles, contra{' '}
+            {num(FUNIL.media3.demais, 1)} L/dia das demais, e não se recuperaram: depois do terceiro controle caíram para {num(FUNIL.depoisDo3, 1)} L/dia e
+            seguiram em ordenha até {FUNIL.delUltimo} dias de lactação, em média. O funil tira essas cabras no terceiro controle, por volta de {FUNIL.delNo3}{' '}
+            dias, e libera lugar e ração para quem produz.
           </li>
           <li>
             <b>Produção das primíparas.</b> As multíparas melhoraram em todas as fases da lactação; as primíparas caíram, principalmente depois de 120 DEL
             (2,35 L/dia contra 2,65 em 2025). No Capragene, a primípara produz de 7% a 8% menos que a cabra de segunda lactação [1]; na Sanri, em 2026, a
-            diferença ficou entre 13% e 16% em todas as fases. Como 38% do rebanho em lactação é de primeira cria (a referência francesa é 20% [10]), isso
+            diferença ficou entre 13% e 16% em todas as fases. Como 38% do rebanho em lactação é de primeira cria (a referência francesa é 20% [7]), isso
             segura a média do capril. Vale revisar a dieta e o agrupamento das primíparas e o peso delas ao parto.
           </li>
           <li>
-            <b>Distribuição dos partos.</b> De fevereiro a abril de 2026 foram 20 partos, contra 70 no mesmo período de 2025. Por isso o controle de julho teve
-            só 37 cabras e o volume de leite caiu no meio do ano. Esses partos vêm de coberturas de setembro a novembro, época em que a Saanen do Sudeste fica
-            em anestro estacional [9], e só acontecem com indução de cio. Planejar as estações de monta e a indução distribui os partos ao longo do ano e
-            estabiliza a entrega ao laticínio.
-          </li>
-          <li>
-            <b>Inseminação artificial.</b> Em 2026 foram 43 inseminações, com 10 prenhezes confirmadas no DG (26%) e 6 partos até agora. Em 2025 nenhuma
-            inseminação resultou em prenhez. A IA cervical no Brasil vai de 46% a 90% de prenhez [8], e mesmo a IATF fora da estação fica perto de 40% [21].
-            Revisar o protocolo de sincronização, o manejo do sêmen e o momento da inseminação; na França, a fertilidade à IA é melhor entre 180 e 240 dias
-            depois do parto [7].
-          </li>
-          <li>
-            <b>Registros.</b> Em 2026 não há pesagem de cabritas antes dos 76 dias, os casos clínicos registrados caíram de 100 para 16 e as análises de
-            leite do ano ainda não estão no sistema. Sem esses registros não dá para medir o aleitamento, a mastite nem a CCS.
+            <b>Registros.</b> Em 2026 não há pesagem de cabritas antes dos 76 dias e os casos clínicos registrados caíram de 100 para 16. Sem esses
+            registros não dá para medir o ganho no aleitamento nem acompanhar a saúde do rebanho.
           </li>
         </ul>
       </section>
@@ -329,7 +352,7 @@ export function FechamentoPainel() {
         <p className="text-sm text-ink-1">
           Cada geração chegou aos 8 meses mais pesada que a anterior. Na geração de 2025, 95% das cabritas passaram de 30 kg aos 8 meses, e o ganho médio desde
           o nascimento subiu de 120 para 132 g/dia, dentro da faixa de 120 a 150 g/dia que leva a cabrita ao peso de cobertura aos 7–8 meses [6]. O peso ao
-          nascer foi de {num(PESO_NASCER[2025], 2)} kg em 2025 e {num(PESO_NASCER[2026], 2)} kg em 2026, igual ao da Saanen na literatura [11].
+          nascer foi de {num(PESO_NASCER[2025], 2)} kg em 2025 e {num(PESO_NASCER[2026], 2)} kg em 2026, igual ao da Saanen na literatura [8].
         </p>
         <div className="relative -mx-4 overflow-x-auto px-4">
           <table className="w-full min-w-[520px] border-collapse text-sm">
@@ -363,8 +386,8 @@ export function FechamentoPainel() {
       <section className={card}>
         <h2 className="text-lg font-bold text-ink">Mortalidade</h2>
         <p className="text-sm text-ink-1">
-          A mortalidade de matrizes caiu para menos da metade de 2025 e ficou abaixo da referência americana de 7,2% ao ano [15]; a de cabritas de 61 a 120
-          dias também caiu ano a ano. O ponto fraco continua sendo o aleitamento, de 2 a 60 dias, acima do alerta de 10% [10, 12]. Em 2026 só entram na taxa
+          A mortalidade de matrizes caiu para menos da metade de 2025 e ficou abaixo da referência americana de 7,2% ao ano [12]; a de cabritas de 61 a 120
+          dias também caiu ano a ano. O ponto fraco continua sendo o aleitamento, de 2 a 60 dias, acima do alerta de 10% [7, 9]. Em 2026 só entram na taxa
           as cabritas que já completaram a idade da faixa.
         </p>
         <Tabela linhas={MORTALIDADE} />
@@ -378,8 +401,7 @@ export function FechamentoPainel() {
             ))}
           </ul>
           <p className="text-xs text-ink-2">
-            Referência: pneumonia é a primeira causa de morte de cabritos em fazendas leiteiras do Canadá, com 36% das necropsias, seguida de diarreia [14]. A
-            enterotoxemia por Clostridium perfringens tipo D responde por 12% das mortes de caprinos com diagnóstico no Rio Grande do Sul [22].
+            Referência: pneumonia é a primeira causa de morte de cabritos em fazendas leiteiras do Canadá, com 36% das necropsias, seguida de diarreia [11].
           </p>
         </div>
       </section>
@@ -387,52 +409,86 @@ export function FechamentoPainel() {
       <section className={card}>
         <h2 className="text-lg font-bold text-ink">Qualidade do leite do tanque</h2>
         <p className="text-sm text-ink-1">
-          A última análise registrada, de novembro de 2025, trouxe a CCS do tanque para {num(692, 0)} mil células/mL, abaixo da meta de {num(META_LEITE.ccs, 0)}{' '}
-          mil pela primeira vez e dentro da faixa considerada boa para tanque, abaixo de 750 mil [16]; até outubro de 2025 todas estavam acima de 1,6
-          milhão. A CBT ficou abaixo de 100 mil UFC/mL em seis das oito análises e sempre longe do limite legal de 500 mil [17]. A gordura ficou abaixo do
-          mínimo de 3,0% em sete das oito análises e abaixo da média da Saanen do Capragene (3,65%) [1], o que puxa os sólidos totais para baixo; vale
-          revisar a fibra da dieta. A lactose abaixo de 4,3% é comum nos rebanhos brasileiros [18]. Os laudos de 2026 ainda não estão no sistema.
+          A CBT mede a higiene da ordenha e do resfriamento: em 2026 as cinco análises do tanque ficaram em até 22 mil UFC/mL, abaixo dos 100 mil do padrão
+          americano [16] e muito longe do limite legal de 500 mil [14, 15]. A CCS acompanha a saúde do úbere: a mediana do tanque caiu de 2,1 milhões de
+          células/mL em 2024 para 1,27 milhão em 2026, saindo da faixa considerada ruim (acima de 1,5 milhão) para a intermediária [13]. Em março de 2026
+          o tanque chegou a 601 mil, dentro da faixa boa. De agosto a novembro de 2026 não houve análise do tanque.
         </p>
         <div className="relative -mx-4 overflow-x-auto px-4">
-          <table className="w-full min-w-[600px] border-collapse text-sm">
+          <table className="w-full min-w-[520px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-rule text-left text-[11px] uppercase tracking-wide text-ink-2">
-                <th className="py-2 pr-3 font-semibold">Análise</th>
-                <th className="py-2 pr-3 text-right font-semibold">CCS (mil/mL)</th>
-                <th className="py-2 pr-3 text-right font-semibold">CBT (mil UFC/mL)</th>
-                <th className="py-2 pr-3 text-right font-semibold">Gordura (%)</th>
-                <th className="py-2 pr-3 text-right font-semibold">Proteína (%)</th>
-                <th className="py-2 pr-3 text-right font-semibold">Lactose (%)</th>
-                <th className="py-2 text-right font-semibold">Sólidos totais (%)</th>
+                <th className="py-2 pr-3 font-semibold">Tanque</th>
+                {ANOS.map((a) => (
+                  <th key={a} className="w-[110px] py-2 pr-3 text-right font-semibold">
+                    {a}
+                  </th>
+                ))}
+                <th className="py-2 font-semibold">Referência</th>
               </tr>
             </thead>
             <tbody>
-              {ANALISES_LEITE.map((a) => (
-                <tr key={a.data} className="border-b border-rule">
-                  <td className="py-2 pr-3 text-ink">{a.data}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums" style={{ color: a.ccs <= META_LEITE.ccs ? VERDE : undefined }}>
-                    {num(a.ccs, 0)}
+              <tr className="border-b border-rule align-top">
+                <td className="py-2 pr-3 text-ink">Análises no ano</td>
+                {ANOS.map((a) => (
+                  <td key={a} className={cn('py-2 pr-3 text-right tabular-nums', a === 2026 ? 'font-bold text-ink' : 'text-ink-1')}>
+                    {LEITE_ANO[a].n}
                   </td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-ink-1">{num(a.cbt, 0)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-ink-1">{num(a.gordura, 2)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-ink-1">{num(a.proteina, 2)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-ink-1">{num(a.lactose, 2)}</td>
-                  <td className="py-2 text-right tabular-nums text-ink-1">{num(a.solidos, 2)}</td>
-                </tr>
-              ))}
-              <tr className="text-ink-2">
-                <td className="py-2 pr-3">Meta do laudo</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{num(META_LEITE.ccs, 0)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{num(META_LEITE.cbt, 0)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{num(META_LEITE.gordura, 2)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{num(META_LEITE.proteina, 2)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{num(META_LEITE.lactose, 2)}</td>
-                <td className="py-2 text-right tabular-nums">{num(META_LEITE.solidos, 2)}</td>
+                ))}
+                <td className="py-2 text-xs text-ink-2" />
+              </tr>
+              <tr className="border-b border-rule align-top">
+                <td className="py-2 pr-3 text-ink">
+                  CCS, mediana <span className="text-ink-2">(mil células/mL)</span>
+                </td>
+                {ANOS.map((a) => (
+                  <td key={a} className={cn('py-2 pr-3 text-right tabular-nums', a === 2026 ? 'font-bold text-ink' : 'text-ink-1')}>
+                    {num(LEITE_ANO[a].ccs, 0)}
+                  </td>
+                ))}
+                <td className="py-2 text-xs text-ink-2">Boa abaixo de 750 mil; ruim acima de 1,5 milhão [13]</td>
+              </tr>
+              <tr className="align-top">
+                <td className="py-2 pr-3 text-ink">
+                  CBT até 25 mil UFC/mL <span className="text-ink-2">(análises)</span>
+                </td>
+                {ANOS.map((a) => (
+                  <td key={a} className={cn('py-2 pr-3 text-right tabular-nums', a === 2026 ? 'font-bold text-ink' : 'text-ink-1')}>
+                    {LEITE_ANO[a].cbtAte25}
+                  </td>
+                ))}
+                <td className="py-2 text-xs text-ink-2">Limite legal: 500 mil [14, 15]; padrão americano: 100 mil [16]</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-ink-2">{REF_TEXTO['ref.ccs']}</p>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-semibold text-ink">Todas as análises do tanque</summary>
+          <div className="relative -mx-4 mt-2 overflow-x-auto px-4">
+            <table className="w-full min-w-[360px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-rule text-left text-[11px] uppercase tracking-wide text-ink-2">
+                  <th className="py-2 pr-3 font-semibold">Coleta</th>
+                  <th className="py-2 pr-3 text-right font-semibold">CCS (mil/mL)</th>
+                  <th className="py-2 text-right font-semibold">CBT (mil UFC/mL)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ANALISES_LEITE.map((a) => (
+                  <tr key={a.data} className="border-b border-rule last:border-0">
+                    <td className="py-1.5 pr-3 text-ink">{a.data}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-ink-1">
+                      {num(a.ccs, 0)}
+                      {a.estimado && '*'}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums text-ink-1">{num(a.cbt, 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-1 text-xs text-ink-2">* Valor estimado pelo laboratório, acima da faixa linear do equipamento.</p>
+        </details>
       </section>
 
       <section className={card}>
