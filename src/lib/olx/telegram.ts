@@ -180,6 +180,13 @@ export function avisoRelato(
   return { texto: msg, botoes: linkAdmin.startsWith('https://') ? [[{ text: 'Ver em /olx/admin', url: linkAdmin }]] : [] };
 }
 
+/** Para o cliente: escrevi um recado no painel dele (solto ou resposta a um relato). O botão só sai com link https. */
+export function avisoRecado(c: Pick<Cliente, 'nome'>, texto: string, sobre: string | null, linkPainel: string): { texto: string; botoes: Botao[][] } {
+  const corpo = html(texto.length > 1500 ? `${texto.slice(0, 1500)}…` : texto);
+  const msg = `✉️ <b>Recado novo no painel</b>${sobre ? `\n<i>${html(sobre)}</i>` : ''}\n\n${corpo}${rodape(c)}`;
+  return { texto: msg, botoes: linkPainel.startsWith('https://') ? [[{ text: 'Abrir o painel', url: linkPainel }]] : [] };
+}
+
 export const avisoTeste = (c: Pick<Cliente, 'nome'>) => `🔔 Teste: os avisos da Prospecção OLX estão chegando aqui.${rodape(c)}`;
 
 const AJUDA =

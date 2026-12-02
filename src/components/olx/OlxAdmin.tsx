@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Bell, Bug, Check, Copy, ImageIcon, KeyRound, Lightbulb, LogOut, Plus, RotateCcw, Unplug } from 'lucide-react';
+import { AlertTriangle, Bell, Bug, Check, Copy, ImageIcon, KeyRound, Lightbulb, LogOut, Mail, Plus, RotateCcw, Send, Unplug } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
+import { MAX_TEXTO_RECADO, type Recado } from '@/lib/olx/recados';
 import { ROTULO_TIPO, ROTULOS_CONTEXTO, type TipoRelato } from '@/lib/olx/relatos';
 
 interface Linha {
@@ -131,6 +132,67 @@ function BotTelegram({ ligados }: { ligados: number }) {
   );
 }
 
+/** Botão que abre a caixa de texto de um recado ao cliente (solto ou resposta a um relato). */
+function EscreverRecado({ clienteId, relatoId, rotulo, aoEnviar }: { clienteId: string; relatoId?: string; rotulo: string; aoEnviar: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [txt, setTxt] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  async function enviar() {
+    setEnviando(true);
+    setMsg(null);
+    const r = await fetch('/olx/api/admin/recados', { method: 'POST', headers: CAB, body: JSON.stringify({ clienteId, relatoId, texto: txt }) }).catch(() => null);
+    const j = (await r?.json().catch(() => ({}))) as { erro?: string; telegram?: boolean } | undefined;
+    setEnviando(false);
+    if (!r?.ok) return setMsg({ ok: false, t: j?.erro ?? 'Não consegui enviar.' });
+    setTxt('');
+    setAberto(false);
+    setMsg({ ok: true, t: j?.telegram ? 'Enviado (e no Telegram dele).' : 'Enviado.' });
+    aoEnviar();
+  }
+  if (!aberto)
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => { setAberto(true); setMsg(null); }}>
+          <Mail className="size-4" /> {rotulo}
+        </Button>
+        {msg && <span className={cn('text-xs', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</span>}
+      </span>
+    );
+  return (
+    <div className="w-full space-y-2">
+      <textarea className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" rows={4} maxLength={MAX_TEXTO_RECADO} value={txt} autoFocus onChange={(e) => setTxt(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={enviar} disabled={enviando || !txt.trim()}>
+          <Send className="size-4" /> Enviar
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setAberto(false)}>
+          Cancelar
+        </Button>
+        {msg && <span className={cn('text-xs', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Recados já mandados, com quando o cliente leu. */
+function RecadosEnviados({ itens }: { itens: Recado[] }) {
+  if (itens.length === 0) return null;
+  return (
+    <ul className="space-y-1.5">
+      {itens.map((m) => (
+        <li key={m.id} className="rounded-md border border-border/60 bg-muted/10 p-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            <Mail className="size-3" /> {quando(m.criadoEm)}
+            <span className={cn('rounded-full px-2 py-0.5', m.lidoEm ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300')}>{m.lidoEm ? `lido ${quando(m.lidoEm)}` : 'não lido'}</span>
+          </div>
+          <p className="mt-1 whitespace-pre-wrap text-justify text-sm text-foreground/90 hyphens-auto">{m.texto}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface RelatoLinha {
   id: string;
   clienteId: string;
@@ -149,8 +211,8 @@ const ETIQUETA_TIPO: Record<TipoRelato, { Icone: typeof Bug; cor: string }> = {
   melhoria: { Icone: Lightbulb, cor: 'bg-sky-500/15 text-sky-300' },
 };
 
-/** O que os clientes mandaram pelo botão "Bugs / melhorias" do painel. */
-function Relatos() {
+/** O que os clientes mandaram pelo botão "Bugs / melhorias" do painel, com as minhas respostas. */
+function Relatos({ recados, aoResponder }: { recados: Recado[]; aoResponder: () => void }) {
   const [lista, setLista] = useState<RelatoLinha[] | null>(null);
   const [filtro, setFiltro] = useState<'todos' | TipoRelato>('todos');
   const [verResolvidos, setVerResolvidos] = useState(false);
@@ -274,6 +336,8 @@ function Relatos() {
                   </div>
                 )}
               </dl>
+              <RecadosEnviados itens={recados.filter((m) => m.relatoId === r.id).reverse()} />
+              <EscreverRecado clienteId={r.clienteId} relatoId={r.id} rotulo="Responder" aoEnviar={aoResponder} />
             </li>
             );
           })}
@@ -290,8 +354,15 @@ export function OlxAdmin() {
   const [senha, setSenha] = useState<{ email: string; senha: string } | null>(null);
   const [novo, setNovo] = useState({ nome: '', email: '', ativoAte: '', notas: '' });
   const [criando, setCriando] = useState(false);
+  const [recados, setRecados] = useState<Recado[]>([]);
+
+  const lerRecados = useCallback(async () => {
+    const r = await fetch('/olx/api/admin/recados', { cache: 'no-store' }).catch(() => null);
+    if (r?.ok) setRecados(((await r.json()) as { recados: Recado[] }).recados);
+  }, []);
 
   const carregar = useCallback(async () => {
+    lerRecados();
     const r = await fetch('/olx/api/admin/clientes', { cache: 'no-store' });
     if (r.status === 401) return void (window.location.href = '/olx/entrar');
     const j = (await r.json().catch(() => ({}))) as { clientes?: Linha[]; agora?: number; erro?: string };
@@ -299,7 +370,7 @@ export function OlxAdmin() {
     setLinhas(j.clientes);
     setAgora(j.agora ?? Date.now());
     setErro(null);
-  }, []);
+  }, [lerRecados]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na montagem; o setState só roda depois do fetch
@@ -343,7 +414,7 @@ export function OlxAdmin() {
       {erro && <p className="rounded-md bg-red-500/15 p-2 text-sm text-red-300">{erro}</p>}
       {senha && <SenhaGerada email={senha.email} senha={senha.senha} fechar={() => setSenha(null)} />}
 
-      <Relatos />
+      <Relatos recados={recados} aoResponder={lerRecados} />
 
       <section className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="font-medium">Novo cliente</h2>
@@ -406,6 +477,12 @@ export function OlxAdmin() {
                     </>
                   )}
                 </div>
+                {c.papel === 'cliente' && (
+                  <div className="space-y-2">
+                    <RecadosEnviados itens={recados.filter((m) => m.clienteId === c.id && m.relatoId == null).slice(0, 3)} />
+                    <EscreverRecado clienteId={c.id} rotulo="Mandar recado" aoEnviar={lerRecados} />
+                  </div>
+                )}
                 {c.papel === 'cliente' && (
                   <input className={cn(campo, 'text-xs')} placeholder="Notas" defaultValue={c.notas} onBlur={(e) => e.target.value !== c.notas && patch({ id: c.id, acao: 'editar', notas: e.target.value })} />
                 )}

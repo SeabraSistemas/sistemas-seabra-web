@@ -5,7 +5,8 @@ import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, monta
 import { versaoMenor } from '@/lib/olx/extensao';
 import { decidirPonte, PONTE_OUTRA_ATIVA_MS } from '@/lib/olx/ponte';
 import { lerRelato, MAX_IMAGEM_RELATO } from '@/lib/olx/relatos';
-import { avisoRelato } from '@/lib/olx/telegram';
+import { avisoRecado, avisoRelato } from '@/lib/olx/telegram';
+import { lerRecado, naoLidos, sobreRelato } from '@/lib/olx/recados';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
 import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
@@ -866,4 +867,34 @@ test('pausa automática: sai quando a extensão sobe de versão ou quando o clie
   const retomado = soltarPausa({ ...pausado, sessao: 'expirada' });
   assert.equal(retomado.pausadoAte, 0);
   assert.equal(retomado.sessao, 'expirada', 'só a verificação vira "não conferido"');
+});
+
+test('recados: o admin escreve, o cliente vê o número dos não lidos e ao abrir eles somem', async () => {
+  assert.deepEqual(lerRecado({ clienteId: 'c1', texto: '  Oi\r\nTudo certo  ' }), { clienteId: 'c1', texto: 'Oi\nTudo certo', relatoId: null });
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: '   ' }));
+  assert.ok('erro' in lerRecado({ texto: 'oi' }));
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: 'x'.repeat(4001) }));
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: 'oi', relatoId: 'nao-e-uuid' }));
+
+  const dia = Date.UTC(2026, 11, 2, 15, 0); // 12h em Brasília
+  assert.equal(sobreRelato({ tipo: 'bug', criadoEm: dia, texto: 'O robô  não\nliga' }), 'Seu bug de 02/12: “O robô não liga”');
+  assert.equal(sobreRelato({ tipo: 'melhoria', criadoEm: dia, texto: '' }), 'Sua melhoria de 02/12 (só o print)');
+  assert.ok(sobreRelato({ tipo: 'bug', criadoEm: dia, texto: 'a'.repeat(300) }).endsWith('…”'));
+
+  const repo = new RepoMemoria();
+  await repo.criarRecado({ clienteId: 'c1', criadoEm: dia, texto: 'primeiro', relatoId: null, sobre: null });
+  await repo.criarRecado({ clienteId: 'c1', criadoEm: dia + 60_000, texto: 'segundo', relatoId: null, sobre: null });
+  await repo.criarRecado({ clienteId: 'c2', criadoEm: dia, texto: 'de outro', relatoId: null, sobre: null });
+  const doC1 = await repo.listarRecados('c1', 30);
+  assert.deepEqual(doC1.map((r) => r.texto), ['segundo', 'primeiro'], 'mais novo primeiro, só do cliente');
+  assert.equal(naoLidos(doC1), 2);
+  assert.equal(await repo.marcarRecadosLidos('c1', dia + 120_000), 2);
+  assert.equal(naoLidos(await repo.listarRecados('c1', 30)), 0);
+  assert.equal(naoLidos(await repo.listarRecados('c2', 30)), 1, 'o do outro cliente continua não lido');
+  assert.equal(await repo.marcarRecadosLidos('c1', dia + 180_000), 0);
+
+  const a = avisoRecado({ nome: 'Invest <Cartas>' }, 'Tirei a <pausa>', 'Seu bug de 02/12: “x”', 'https://www.sistemaseabra.com.br/olx');
+  assert.ok(a.texto.includes('Tirei a &lt;pausa&gt;') && a.texto.includes('Invest &lt;Cartas&gt;'));
+  assert.equal(a.botoes[0][0].url, 'https://www.sistemaseabra.com.br/olx');
+  assert.equal(avisoRecado({ nome: 'X' }, 'oi', null, 'http://localhost:3000/olx').botoes.length, 0);
 });

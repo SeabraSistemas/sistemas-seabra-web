@@ -24,6 +24,7 @@ import {
   UFS,
 } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
+import type { Recado } from '@/lib/olx/recados';
 import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
@@ -45,6 +46,7 @@ interface Dados {
   estado: EstadoRobo;
   leads: Lead[];
   resumo: Resumo;
+  recados: Recado[];
   /** null = pode trabalhar agora; senão, por que o robô está parado (horário, dia). */
   expediente: string | null;
   agora: number;
@@ -537,7 +539,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           >
             {parado ? <Play className="size-4" /> : <Pause className="size-4" />} {parado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
-          <RelatarProblema aba={aba} api={api} />
+          <RelatarProblema aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} />
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
           <form method="post" action="/olx/api/sair">
             <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
