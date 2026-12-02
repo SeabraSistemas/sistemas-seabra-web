@@ -4,7 +4,8 @@
  * Ao editar a extensão: subir a versão no manifest, aqui, e rodar scripts/olx-extensao-empacotar.sh.
  */
 export const VERSAO_ATUAL_EXTENSAO = '0.3.4';
-export const VERSAO_MINIMA_EXTENSAO = '0.2.0';
+/** Abaixo da mínima o painel não dá tarefa. 0.3.3: até a 0.3.2 o CAPTCHA invisível da OLX parecia verificação e pausava o robô 6 horas. */
+export const VERSAO_MINIMA_EXTENSAO = '0.3.3';
 export const ARQUIVO_EXTENSAO = `/olx/prospeccao-olx-${VERSAO_ATUAL_EXTENSAO}.zip`;
 
 /**

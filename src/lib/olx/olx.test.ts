@@ -15,6 +15,7 @@ import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDe
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
+import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
 import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa } from '@/lib/olx/tarefa';
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
@@ -843,4 +844,26 @@ test('buscar agora: só as buscas ligadas, e não a que acabou de ser lida', () 
   const t = proximaTarefa(cfg, [], { ...estadoRoboVazio(), ultimaBuscaEm: r.ultimaBuscaEm }, agora);
   assert.equal(t.tipo, 'buscar');
   if (t.tipo === 'buscar') assert.equal(t.buscaId, 'b1', 'a liberada é lida na próxima conversa da extensão');
+});
+
+test('pausa automática: sai quando a extensão sobe de versão ou quando o cliente retoma', () => {
+  const agora = Date.UTC(2026, 11, 2, 16, 43);
+  const pausado = { ...estadoRoboVazio(), sessao: 'verificacao' as const, pausadoAte: agora + 45 * 60_000, ultimoErro: 'A OLX respondeu "captcha na página" — pausei por 6 horas.', extensaoVersao: '0.3.2' };
+  const subiu = marcarPresenca(pausado, '0.3.4', agora);
+  assert.equal(subiu.pausadoAte, 0);
+  assert.equal(subiu.ultimoErro, null);
+  assert.equal(subiu.sessao, 'desconhecida');
+  assert.equal(subiu.extensaoVersao, '0.3.4');
+  assert.equal(subiu.extensaoVistaEm, agora);
+  const t = proximaTarefa(configPadrao(), [], subiu, agora);
+  assert.ok(!(t.tipo === 'nada' && t.motivo.startsWith('pausa automática')), 'a tarefa já não para na pausa');
+
+  const mesma = marcarPresenca({ ...pausado, extensaoVersao: '0.3.4' }, '0.3.4', agora);
+  assert.equal(mesma.pausadoAte, pausado.pausadoAte, 'mesma versão: a pausa fica');
+  assert.equal(marcarPresenca(pausado, null, agora).pausadoAte, pausado.pausadoAte, 'sem versão no pedido: a pausa fica');
+  assert.equal(marcarPresenca({ ...pausado, extensaoVersao: null }, '0.3.4', agora).pausadoAte, pausado.pausadoAte, 'primeira vez vista: a pausa fica');
+
+  const retomado = soltarPausa({ ...pausado, sessao: 'expirada' });
+  assert.equal(retomado.pausadoAte, 0);
+  assert.equal(retomado.sessao, 'expirada', 'só a verificação vira "não conferido"');
 });

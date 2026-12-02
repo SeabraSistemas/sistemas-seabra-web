@@ -3,6 +3,7 @@ import { cidadesDaPagina } from '@/lib/olx/busca-url';
 import { aplicarRegras, cidadeConfere } from '@/lib/olx/filtro';
 import { expirarSemResposta } from '@/lib/olx/funil';
 import { parseCard } from '@/lib/olx/leitura';
+import { marcarPresenca } from '@/lib/olx/pausa';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import type { LeadAviso } from '@/lib/olx/telegram';
@@ -11,7 +12,7 @@ import type { Lead, LeituraBusca } from '@/lib/olx/tipos';
 /** Aplica no funil e no estado de UM cliente o que a extensão dele trouxe de volta de uma tarefa. */
 
 export async function registrarPresenca(clienteId: string, versao: string | null, agora = Date.now()) {
-  await atualizarEstado(clienteId, (e) => ({ ...e, extensaoVistaEm: agora, extensaoVersao: versao ?? e.extensaoVersao }));
+  await atualizarEstado(clienteId, (e) => marcarPresenca(e, versao, agora));
 }
 
 /** Intervalo entre duas páginas da mesma busca acima do qual começou outra rodada (as páginas vêm a segundos). */

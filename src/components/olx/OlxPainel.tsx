@@ -24,7 +24,7 @@ import {
   UFS,
 } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
-import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
+import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
@@ -455,6 +455,19 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
     carregar();
   }
 
+  /** Tira a pausa manual e a automática (bloqueio/verificação da OLX), que o cliente já conferiu no navegador. */
+  async function retomar() {
+    if (!cfg || !dados) return;
+    if (dados.estado.pausadoAte > dados.agora) {
+      const r = await fetch(api('retomar'), { method: 'POST', headers: CAB, body: '{}' });
+      if (!r.ok) return setErro('Não consegui retomar. Tente de novo.');
+    }
+    if (!cfg.pausado) return void carregar();
+    const n = { ...cfg, pausado: false };
+    setCfg(n);
+    await salvar(n);
+  }
+
   /** Devolve o recado para mostrar ao lado do botão. */
   async function buscarAgora(): Promise<string> {
     const r = await fetch(api('buscar-agora'), { method: 'POST', headers: CAB, body: '{}' });
@@ -473,9 +486,12 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const { estado, cliente } = dados;
   const inicioHoje = new Date(new Date(dados.agora).setHours(0, 0, 0, 0)).getTime();
   const hoje = estado.envios.filter((e) => e >= inicioHoje).length;
-  const modo = cfg.pausado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio (só mapeia)' : 'Enviando';
+  const pausaAuto = estado.pausadoAte > dados.agora;
+  const parado = cfg.pausado || pausaAuto;
+  const modo = parado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio (só mapeia)' : 'Enviando';
   const extensaoViva = estado.extensaoVistaEm != null && dados.agora - estado.extensaoVistaEm < 5 * 60_000;
   const extensaoVelha = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO);
+  const extensaoParada = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_MINIMA_EXTENSAO);
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
@@ -490,7 +506,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <p className="text-sm text-muted-foreground">{cliente.nome}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={cn('rounded-full px-3 py-1 font-medium', cfg.pausado ? 'bg-zinc-500/20' : cfg.modoSimulado ? 'bg-sky-500/20 text-sky-300' : 'bg-red-500/25 text-red-300')}>{modo}</span>
+          <span className={cn('rounded-full px-3 py-1 font-medium', parado ? 'bg-zinc-500/20' : cfg.modoSimulado ? 'bg-sky-500/20 text-sky-300' : 'bg-red-500/25 text-red-300')}>{modo}</span>
           <button
             type="button"
             onClick={() => setAba('Extensão')}
@@ -502,7 +518,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <span className={cn('rounded-full px-3 py-1', estado.sessao === 'ok' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>
             OLX: {estado.sessao === 'ok' ? 'logado' : estado.sessao === 'verificacao' ? 'pediu verificação' : estado.sessao === 'expirada' ? 'deslogado' : 'não conferido'}
           </span>
-          {dados.expediente && !cfg.pausado && (
+          {dados.expediente && !parado && (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="O robô só trabalha em horário de gente.">
               <Moon className="size-3" /> Descansando: {dados.expediente}
             </span>
@@ -510,15 +526,16 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <span className="rounded-full bg-muted px-3 py-1">Hoje: {hoje}/{cfg.ritmo.maxPorDia}</span>
           <Button
             size="sm"
-            variant={cfg.pausado ? 'default' : 'outline'}
-            title={cfg.pausado ? 'O robô volta a buscar e enviar no horário de trabalho.' : 'Freio de mão: o robô para de buscar e enviar até você retomar. Não é o que liga o robô; quem liga é a extensão do Chrome.'}
+            variant={parado ? 'default' : 'outline'}
+            title={parado ? 'O robô volta a buscar e enviar no horário de trabalho.' : 'Freio de mão: o robô para de buscar e enviar até você retomar. Não é o que liga o robô; quem liga é a extensão do Chrome.'}
             onClick={() => {
-              const n = { ...cfg, pausado: !cfg.pausado };
+              if (parado) return void retomar();
+              const n = { ...cfg, pausado: true };
               setCfg(n);
               salvar(n);
             }}
           >
-            {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar o robô' : 'Pausar o robô'}
+            {parado ? <Play className="size-4" /> : <Pause className="size-4" />} {parado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
           <RelatarProblema aba={aba} api={api} />
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
@@ -562,7 +579,11 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
       )}
       {extensaoVelha && (
         <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>A extensão instalada é a {estado.extensaoVersao}; a atual é a {VERSAO_ATUAL_EXTENSAO}. Baixe de novo na aba Extensão.</span>
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>
+            {extensaoParada
+              ? `A extensão instalada é a ${estado.extensaoVersao} e não trabalha mais. Baixe a ${VERSAO_ATUAL_EXTENSAO} na aba Extensão.`
+              : `A extensão instalada é a ${estado.extensaoVersao}; a atual é a ${VERSAO_ATUAL_EXTENSAO}. Baixe de novo na aba Extensão.`}
+          </span>
         </p>
       )}
       {(erro || aviso) && <p className={cn('rounded-md p-2 text-sm', erro ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300')}>{erro ?? aviso}</p>}

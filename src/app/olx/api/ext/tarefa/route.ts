@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { clienteDaExtensao, falha, SEM_CACHE } from '@/lib/olx/acesso';
 import { registrarPresenca } from '@/lib/olx/aplicar';
 import { lerConfig, lerEstadoRobo, lerLeads } from '@/lib/olx/armazem';
-import { VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO } from '@/lib/olx/extensao';
+import { VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { proximaTarefa, type Tarefa } from '@/lib/olx/tarefa';
 import { assinaturaValida } from '@/lib/olx/tipos';
 
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     await registrarPresenca(cliente.id, versao, agora);
     let tarefa: Tarefa;
     if (!assinaturaValida(cliente, agora)) tarefa = { tipo: 'nada', motivo: 'assinatura vencida ou conta bloqueada: fale com o Felipe', proximaEmSeg: 600 };
+    else if (versao && versaoMenor(versao, VERSAO_MINIMA_EXTENSAO)) tarefa = { tipo: 'nada', motivo: `extensão ${versao} desatualizada: baixe a ${VERSAO_ATUAL_EXTENSAO} na aba Extensão do painel`, proximaEmSeg: 300 };
     else {
       const [cfg, leads, estado] = await Promise.all([lerConfig(cliente.id), lerLeads(cliente.id), lerEstadoRobo(cliente.id)]);
       tarefa = proximaTarefa(cfg, leads, estado, agora);
