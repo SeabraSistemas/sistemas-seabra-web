@@ -1,6 +1,6 @@
 /**
  * Fechamento 2026 do Capril Sanri: indicadores zootécnicos de 2024, 2025 e
- * 2026, para a gratificação de fim de ano da equipe.
+ * 2026, para a reunião de fim de ano com a equipe.
  *
  * Retrato fixo, gerado em 02/12/2026 a partir do banco do app (propriedade
  * 244): controle leiteiro, partos (crias por mãe e data), diagnósticos de
@@ -241,27 +241,40 @@ export const ALERTA_CRIAS = {
 /* ---------- Qualidade do leite (tanque) ---------- */
 
 /**
- * Análises do leite do tanque. CCS em mil células/mL; CBT em mil UFC/mL.
+ * Análises do leite do tanque. CCS em mil células/mL; CBT em mil UFC/mL;
+ * gordura, proteína, lactose e sólidos totais (ST) em %.
  * 2024 e 2025: aba "Leite" da planilha do capril e laudo da Clínica do Leite
  * (18/07/2025). 2026: laudos do LabUFMG e da Clínica do Leite na pasta do
  * capril (levantamento de 02/12/2026). De agosto a novembro de 2026 não há
- * análise de tanque. Composição fica fora: depende da dieta, não da ordenha.
+ * análise de tanque.
  */
-export const ANALISES_LEITE: { data: string; ano: Ano; ccs: number; cbt: number | null; estimado?: boolean }[] = [
-  { data: '19/01/2024', ano: 2024, ccs: 1632, cbt: 134 },
-  { data: '15/02/2024', ano: 2024, ccs: 2217, cbt: 33 },
-  { data: '14/03/2024', ano: 2024, ccs: 1988, cbt: 22 },
-  { data: '25/07/2024', ano: 2024, ccs: 2212, cbt: 21 },
-  { data: '06/08/2024', ano: 2024, ccs: 2367, cbt: 11 },
-  { data: '11/12/2024', ano: 2024, ccs: 1816, cbt: 23 },
-  { data: '18/07/2025', ano: 2025, ccs: 1123, cbt: null },
-  { data: '09/10/2025', ano: 2025, ccs: 1953, cbt: 32 },
-  { data: '27/11/2025', ano: 2025, ccs: 692, cbt: 157 },
-  { data: '29/01/2026', ano: 2026, ccs: 2201, cbt: 22 },
-  { data: '25/03/2026', ano: 2026, ccs: 601, cbt: 10 },
-  { data: '09/04/2026', ano: 2026, ccs: 1448, cbt: 21, estimado: true },
-  { data: '23/06/2026', ano: 2026, ccs: 1268, cbt: 10 },
-  { data: '21/07/2026', ano: 2026, ccs: 890, cbt: 14 },
+export type AnaliseLeite = {
+  data: string;
+  ano: Ano;
+  ccs: number;
+  cbt: number | null;
+  gordura: number;
+  proteina: number;
+  lactose: number;
+  st: number;
+  estimado?: boolean;
+};
+
+export const ANALISES_LEITE: AnaliseLeite[] = [
+  { data: '19/01/2024', ano: 2024, ccs: 1632, cbt: 134, gordura: 2.55, proteina: 3.03, lactose: 4.22, st: 10.68 },
+  { data: '15/02/2024', ano: 2024, ccs: 2217, cbt: 33, gordura: 2.8, proteina: 3.01, lactose: 4.04, st: 10.81 },
+  { data: '14/03/2024', ano: 2024, ccs: 1988, cbt: 22, gordura: 2.73, proteina: 2.88, lactose: 4.06, st: 10.63 },
+  { data: '25/07/2024', ano: 2024, ccs: 2212, cbt: 21, gordura: 3.65, proteina: 3.16, lactose: 4.19, st: 12.08 },
+  { data: '06/08/2024', ano: 2024, ccs: 2367, cbt: 11, gordura: 2.87, proteina: 3.02, lactose: 4.17, st: 11.06 },
+  { data: '11/12/2024', ano: 2024, ccs: 1816, cbt: 23, gordura: 2.82, proteina: 2.76, lactose: 4.14, st: 10.73 },
+  { data: '18/07/2025', ano: 2025, ccs: 1123, cbt: null, gordura: 3.5, proteina: 2.97, lactose: 4.04, st: 11.4 },
+  { data: '09/10/2025', ano: 2025, ccs: 1953, cbt: 32, gordura: 2.71, proteina: 3.07, lactose: 4.2, st: 10.93 },
+  { data: '27/11/2025', ano: 2025, ccs: 692, cbt: 157, gordura: 2.75, proteina: 2.85, lactose: 4.23, st: 10.77 },
+  { data: '29/01/2026', ano: 2026, ccs: 2201, cbt: 22, gordura: 3.02, proteina: 2.54, lactose: 3.9, st: 10.5 },
+  { data: '25/03/2026', ano: 2026, ccs: 601, cbt: 10, gordura: 3.0, proteina: 3.04, lactose: 4.31, st: 11.32 },
+  { data: '09/04/2026', ano: 2026, ccs: 1448, cbt: 21, gordura: 2.91, proteina: 2.95, lactose: 4.08, st: 10.78, estimado: true },
+  { data: '23/06/2026', ano: 2026, ccs: 1268, cbt: 10, gordura: 2.9, proteina: 2.94, lactose: 3.88, st: 10.62 },
+  { data: '21/07/2026', ano: 2026, ccs: 890, cbt: 14, gordura: 3.05, proteina: 2.87, lactose: 4.28, st: 11.04 },
 ];
 
 /** Mediana da CCS e da CBT do tanque por ano, e quantas análises tiveram CBT até 25 mil. */
@@ -270,6 +283,19 @@ export const LEITE_ANO: Record<Ano, { n: number; ccs: number; cbt: number | null
   2025: { n: 3, ccs: 1123, cbt: null, cbtAte25: '0 de 2' },
   2026: { n: 5, ccs: 1268, cbt: 14, cbtAte25: '5 de 5' },
 };
+
+/**
+ * Composição do leite do tanque: mediana das análises do ano, em %.
+ * Referência = parâmetros que o capril já usa (planilha "Qualidade do leite",
+ * de 2024): gordura 3,0, proteína 2,8 e lactose 4,3 pela IN 37/2000;
+ * sólidos totais 11,2 é meta do próprio capril.
+ */
+export const COMPOSICAO: { item: string; valores: Record<Ano, number>; referencia: number; origem: 'IN 37/2000' | 'meta do capril' }[] = [
+  { item: 'Gordura', valores: { 2024: 2.81, 2025: 2.75, 2026: 3.0 }, referencia: 3.0, origem: 'IN 37/2000' },
+  { item: 'Proteína', valores: { 2024: 3.02, 2025: 2.97, 2026: 2.94 }, referencia: 2.8, origem: 'IN 37/2000' },
+  { item: 'Lactose', valores: { 2024: 4.16, 2025: 4.2, 2026: 4.08 }, referencia: 4.3, origem: 'IN 37/2000' },
+  { item: 'Sólidos totais', valores: { 2024: 10.77, 2025: 10.93, 2026: 10.78 }, referencia: 11.2, origem: 'meta do capril' },
+];
 
 /* ---------- Funil dos três primeiros controles ---------- */
 

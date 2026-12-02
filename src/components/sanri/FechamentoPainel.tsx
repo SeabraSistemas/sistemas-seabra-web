@@ -6,6 +6,7 @@ import {
   ANALISES_LEITE,
   ANOS,
   CAUSAS_CRIAS_2026,
+  COMPOSICAO,
   CONTROLES,
   FUNIL,
   LEITE_ANO,
@@ -221,7 +222,7 @@ export function FechamentoPainel() {
           ▶ Apresentar
         </button>
       </header>
-      {apresentando && <FechamentoApresentacao destaques={DESTAQUES} metas={METAS} onFechar={() => setApresentando(false)} />}
+      {apresentando && <FechamentoApresentacao onFechar={() => setApresentando(false)} />}
 
       <section className={card}>
         <p>
@@ -462,15 +463,55 @@ export function FechamentoPainel() {
             </tbody>
           </table>
         </div>
+        <h3 className="mt-2 text-base font-bold text-ink">Composição do leite do tanque (mediana do ano, %)</h3>
+        <p className="text-sm text-ink-1">
+          A gordura do tanque chegou a 3,00% em 2026, contra 2,75% em 2025, e a proteína ficou em 2,94%; as duas atendem aos parâmetros que o capril já
+          usa, tirados da IN 37/2000 [14]. A lactose (4,08%) e os sólidos totais (10,78%) ficaram abaixo da referência, como nos dois anos anteriores.
+        </p>
+        <div className="relative -mx-4 overflow-x-auto px-4">
+          <table className="w-full min-w-[520px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-rule text-left text-[11px] uppercase tracking-wide text-ink-2">
+                <th className="py-2 pr-3 font-semibold">Componente</th>
+                {ANOS.map((a) => (
+                  <th key={a} className="w-[110px] py-2 pr-3 text-right font-semibold">
+                    {a}
+                  </th>
+                ))}
+                <th className="py-2 font-semibold">Referência</th>
+              </tr>
+            </thead>
+            <tbody>
+              {COMPOSICAO.map((c) => (
+                <tr key={c.item} className="border-b border-rule align-top last:border-0">
+                  <td className="py-2 pr-3 text-ink">{c.item}</td>
+                  {ANOS.map((a) => (
+                    <td key={a} className={cn('py-2 pr-3 text-right tabular-nums', a === 2026 ? 'font-bold text-ink' : 'text-ink-1')}>
+                      {num(c.valores[a], 2)}
+                    </td>
+                  ))}
+                  <td className="py-2 text-xs text-ink-2">
+                    {num(c.referencia, 1)} ou mais ({c.origem}
+                    {c.origem === 'IN 37/2000' ? ' [14]' : ''})
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <details className="text-sm">
           <summary className="cursor-pointer font-semibold text-ink">Todas as análises do tanque</summary>
           <div className="relative -mx-4 mt-2 overflow-x-auto px-4">
-            <table className="w-full min-w-[360px] border-collapse text-sm">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-rule text-left text-[11px] uppercase tracking-wide text-ink-2">
                   <th className="py-2 pr-3 font-semibold">Coleta</th>
                   <th className="py-2 pr-3 text-right font-semibold">CCS (mil/mL)</th>
-                  <th className="py-2 text-right font-semibold">CBT (mil UFC/mL)</th>
+                  <th className="py-2 pr-3 text-right font-semibold">CBT (mil UFC/mL)</th>
+                  <th className="py-2 pr-3 text-right font-semibold">Gordura (%)</th>
+                  <th className="py-2 pr-3 text-right font-semibold">Proteína (%)</th>
+                  <th className="py-2 pr-3 text-right font-semibold">Lactose (%)</th>
+                  <th className="py-2 text-right font-semibold">Sólidos totais (%)</th>
                 </tr>
               </thead>
               <tbody>
@@ -481,7 +522,11 @@ export function FechamentoPainel() {
                       {num(a.ccs, 0)}
                       {a.estimado && '*'}
                     </td>
-                    <td className="py-1.5 text-right tabular-nums text-ink-1">{num(a.cbt, 0)}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-ink-1">{num(a.cbt, 0)}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-ink-1">{num(a.gordura, 2)}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-ink-1">{num(a.proteina, 2)}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-ink-1">{num(a.lactose, 2)}</td>
+                    <td className="py-1.5 text-right tabular-nums text-ink-1">{num(a.st, 2)}</td>
                   </tr>
                 ))}
               </tbody>

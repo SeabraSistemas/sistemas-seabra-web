@@ -22,7 +22,7 @@ export const LINKS: NavLink[] = [
   { href: '/sanri/dieta', label: 'Dieta' },
   // As duas listas de descarte de dezembro/2026, cabra por cabra (24/11/2026).
   { href: '/sanri/descarte', label: 'Descarte' },
-  // Indicadores do ano para a gratificação da equipe (02/12/2026).
+  // Indicadores do ano para a reunião com a equipe (02/12/2026).
   { href: '/sanri/fechamento', label: 'Fechamento 2026' },
   // Conferência, Reprodução e Lactações saíram em 15/10/2026: a equipe passou a
   // lançar no app, e essas abas liam a planilha aposentada.
