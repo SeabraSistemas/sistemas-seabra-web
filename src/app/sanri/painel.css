@@ -107,3 +107,49 @@
     line-height: 1.2;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Apresentação do Fechamento: entrada do slide e crescimento das colunas.
+   -------------------------------------------------------------------------- */
+@keyframes sl-entra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sl-cresce-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes sl-cresce-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.sl-entra {
+  animation: sl-entra 0.3s ease-out both;
+}
+.sl-cresce-y {
+  transform-origin: bottom;
+  animation: sl-cresce-y 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+}
+.sl-cresce-x {
+  transform-origin: left;
+  animation: sl-cresce-x 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-entra,
+  .sl-cresce-y,
+  .sl-cresce-x {
+    animation: none;
+  }
+}
