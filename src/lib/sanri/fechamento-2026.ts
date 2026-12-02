@@ -134,15 +134,6 @@ export const REPRODUCAO: Linha[] = [
     melhor: 'maior',
   },
   {
-    indicador: 'Inseminação artificial: prenhez no DG',
-    unidade: '%',
-    valores: { 2024: null, 2025: 0, 2026: 25.6 },
-    detalhe: { 2025: '0 de 15', 2026: '10 de 39' },
-    casas: 1,
-    melhor: 'maior',
-    referencia: 'ref.ia',
-  },
-  {
     indicador: 'Abortos registrados',
     valores: { 2024: 11, 2025: 4, 2026: 3 },
     detalhe: { 2024: '5,4% dos partos', 2025: '2,1%', 2026: '2,6%' },
@@ -245,33 +236,59 @@ export const ALERTA_CRIAS = {
   mortas: 6,
   mortasDesde1510: 10,
   clostridiose: 5,
-  ultimaVacinaClostridiose: '06/08/2026',
 };
 
 /* ---------- Qualidade do leite (tanque) ---------- */
 
-/** Aba "Leite" da planilha AppSheet. CCS em mil células/mL; CBT em mil UFC/mL; componentes em %. */
-export const ANALISES_LEITE: {
-  data: string;
-  ccs: number;
-  cbt: number;
-  gordura: number;
-  proteina: number;
-  lactose: number;
-  solidos: number;
-}[] = [
-  { data: '19/01/2024', ccs: 1632, cbt: 134, gordura: 2.55, proteina: 3.03, lactose: 4.22, solidos: 10.68 },
-  { data: '15/02/2024', ccs: 2217, cbt: 33, gordura: 2.8, proteina: 3.01, lactose: 4.04, solidos: 10.81 },
-  { data: '14/03/2024', ccs: 1988, cbt: 22, gordura: 2.73, proteina: 2.88, lactose: 4.06, solidos: 10.63 },
-  { data: '25/07/2024', ccs: 2212, cbt: 21, gordura: 3.65, proteina: 3.16, lactose: 4.19, solidos: 12.08 },
-  { data: '06/08/2024', ccs: 2367, cbt: 11, gordura: 2.87, proteina: 3.02, lactose: 4.17, solidos: 11.06 },
-  { data: '11/12/2024', ccs: 1816, cbt: 23, gordura: 2.82, proteina: 2.76, lactose: 4.14, solidos: 10.73 },
-  { data: '09/10/2025', ccs: 1953, cbt: 32, gordura: 2.71, proteina: 3.07, lactose: 4.2, solidos: 10.93 },
-  { data: '27/11/2025', ccs: 692, cbt: 157, gordura: 2.75, proteina: 2.85, lactose: 4.23, solidos: 10.77 },
+/**
+ * Análises do leite do tanque. CCS em mil células/mL; CBT em mil UFC/mL.
+ * 2024 e 2025: aba "Leite" da planilha do capril e laudo da Clínica do Leite
+ * (18/07/2025). 2026: laudos do LabUFMG e da Clínica do Leite na pasta do
+ * capril (levantamento de 02/12/2026). De agosto a novembro de 2026 não há
+ * análise de tanque. Composição fica fora: depende da dieta, não da ordenha.
+ */
+export const ANALISES_LEITE: { data: string; ano: Ano; ccs: number; cbt: number | null; estimado?: boolean }[] = [
+  { data: '19/01/2024', ano: 2024, ccs: 1632, cbt: 134 },
+  { data: '15/02/2024', ano: 2024, ccs: 2217, cbt: 33 },
+  { data: '14/03/2024', ano: 2024, ccs: 1988, cbt: 22 },
+  { data: '25/07/2024', ano: 2024, ccs: 2212, cbt: 21 },
+  { data: '06/08/2024', ano: 2024, ccs: 2367, cbt: 11 },
+  { data: '11/12/2024', ano: 2024, ccs: 1816, cbt: 23 },
+  { data: '18/07/2025', ano: 2025, ccs: 1123, cbt: null },
+  { data: '09/10/2025', ano: 2025, ccs: 1953, cbt: 32 },
+  { data: '27/11/2025', ano: 2025, ccs: 692, cbt: 157 },
+  { data: '29/01/2026', ano: 2026, ccs: 2201, cbt: 22 },
+  { data: '25/03/2026', ano: 2026, ccs: 601, cbt: 10 },
+  { data: '09/04/2026', ano: 2026, ccs: 1448, cbt: 21, estimado: true },
+  { data: '23/06/2026', ano: 2026, ccs: 1268, cbt: 10 },
+  { data: '21/07/2026', ano: 2026, ccs: 890, cbt: 14 },
 ];
 
-/** Meta informada na própria planilha (laudo). */
-export const META_LEITE = { ccs: 1000, cbt: 10, gordura: 3.0, proteina: 2.8, lactose: 4.3, solidos: 11.2 };
+/** Mediana da CCS e da CBT do tanque por ano, e quantas análises tiveram CBT até 25 mil. */
+export const LEITE_ANO: Record<Ano, { n: number; ccs: number; cbt: number | null; cbtAte25: string }> = {
+  2024: { n: 6, ccs: 2100, cbt: 22.5, cbtAte25: '4 de 6' },
+  2025: { n: 3, ccs: 1123, cbt: null, cbtAte25: '0 de 2' },
+  2026: { n: 5, ccs: 1268, cbt: 14, cbtAte25: '5 de 5' },
+};
+
+/* ---------- Funil dos três primeiros controles ---------- */
+
+/**
+ * Lactações de 2024 a 2026 com os três primeiros controles (1º controle até
+ * 60 DEL). Sinalizada = abaixo do corte (2,0 L na primípara, 2,3 L na
+ * multípara) em dois controles seguidos entre os três primeiros.
+ */
+export const FUNIL = {
+  corte: { primipara: 2.0, multipara: 2.3 },
+  lactacoes: 327,
+  sinalizadas: 40,
+  sinalizadas2026: { lactacoes: 54, sinalizadas: 6 },
+  media3: { sinalizadas: 1.93, demais: 3.29 },
+  mediaLactacao: { sinalizadas: 1.88, demais: 2.92 },
+  depoisDo3: 1.56,
+  delNo3: 97,
+  delUltimo: 151,
+};
 
 export function num(v: number | null | undefined, casas = 1): string {
   if (v == null) return '—';
