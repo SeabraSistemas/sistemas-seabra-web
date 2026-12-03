@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bike, Car, CircleCheck, Clock, Download, ExternalLink, Home, Loader2, MessageCircle, Package, Search, Truck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Bike, Car, CircleCheck, Clock, Download, ExternalLink, Home, Loader2, MessageCircle, Package, Search, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { campo, EXEMPLO, FaixaLivre, Numero, OndeBuscar, OQueBuscar, Rotulo, Variacoes } from '@/components/olx/campos';
+import { campo, Etiquetas, EXEMPLO, FaixaLivre, Numero, OndeBuscar, OQueBuscar, Rotulo, Variacoes } from '@/components/olx/campos';
 import { CATEGORIAS, descreverBusca, filtrosVazios, nomeAutomatico } from '@/lib/olx/busca-url';
 import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -136,7 +136,7 @@ export function ConfiguracaoGuiada({
     if (!ok) setErro('Não consegui salvar. Tente de novo.');
   }
 
-  const titulo = ['O que você quer achar na OLX?', 'Onde?', temAno ? 'Preço, ano e km' : 'Faixa de preço', 'Sua mensagem', 'Quantas mensagens por dia?', 'Ligar o robô no seu Chrome', 'Tudo pronto'][passo];
+  const titulo = ['O que você quer prospectar na OLX?', 'Onde?', temAno ? 'Preço, ano e km' : 'Faixa de preço', 'Sua mensagem', 'Quantas mensagens por dia?', 'Ligar o robô no seu Chrome', 'Tudo pronto'][passo];
   const primeira = c.mensagensPadrao.find((t) => t.trim()) ?? '';
 
   return (
@@ -166,6 +166,16 @@ export function ConfiguracaoGuiada({
             ))}
           </div>
           <OQueBuscar m={m} mudar={filtro} semCategoria />
+          <div className="max-w-md">
+            <Rotulo texto="Excluir anúncios com">
+              <Etiquetas
+                valor={b.regras.palavrasProibidas}
+                onChange={(v) => regra({ palavrasProibidas: v })}
+                placeholder={m.categoria === 'imoveis' ? 'Ex.: permuta' : m.categoria === 'todas' ? 'Ex.: quebrado' : 'Ex.: leilão'}
+                max={40}
+              />
+            </Rotulo>
+          </div>
         </div>
       )}
 
@@ -295,6 +305,11 @@ export function ConfiguracaoGuiada({
             <li className="flex gap-2">
               <Search className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {descreverBusca(m, b.regras)}
             </li>
+            {b.regras.palavrasProibidas.length > 0 && (
+              <li className="flex gap-2">
+                <Ban className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> Exclui: {b.regras.palavrasProibidas.join(', ')}
+              </li>
+            )}
             <li className="flex gap-2 text-justify hyphens-auto">
               <MessageCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {renderizar(primeira, exemploDe(m))}
             </li>
