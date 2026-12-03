@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
-import { RelatarProblema } from '@/components/olx/RelatarProblema';
+import { Assistente } from '@/components/olx/Assistente';
+import { SEM_PRINT } from '@/components/olx/print-da-tela';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -91,6 +92,8 @@ function useFecharFora(ref: React.RefObject<HTMLElement | null>, aberto: boolean
   useEffect(() => {
     if (!aberto) return;
     const fora = (e: PointerEvent) => {
+      // Tocar no assistente não fecha a lista aberta: ela tem de sair no print.
+      if (e.target instanceof Element && e.target.closest(`[${SEM_PRINT}]`)) return;
       if (ref.current && !ref.current.contains(e.target as Node)) f.current();
     };
     const tecla = (e: KeyboardEvent) => e.key === 'Escape' && f.current();
@@ -539,7 +542,6 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           >
             {parado ? <Play className="size-4" /> : <Pause className="size-4" />} {parado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
-          <RelatarProblema aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} />
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
           <form method="post" action="/olx/api/sair">
             <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
@@ -614,6 +616,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           </Button>
         </div>
       )}
+      <Assistente aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} />
     </main>
   );
 }

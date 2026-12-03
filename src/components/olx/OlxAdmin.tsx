@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bell, Bug, Check, Copy, ImageIcon, KeyRound, Lightbulb, LogOut, Mail, Plus, RotateCcw, Send, Unplug } from 'lucide-react';
+import { Assistente } from '@/components/olx/Assistente';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
@@ -211,18 +212,28 @@ const ETIQUETA_TIPO: Record<TipoRelato, { Icone: typeof Bug; cor: string }> = {
   melhoria: { Icone: Lightbulb, cor: 'bg-sky-500/15 text-sky-300' },
 };
 
-/** O que os clientes mandaram pelo botão "Bugs / melhorias" do painel, com as minhas respostas. */
+/** O que os clientes mandaram pelo assistente do painel, com as minhas respostas. Os prints dos novos já vêm abertos. */
 function Relatos({ recados, aoResponder }: { recados: Recado[]; aoResponder: () => void }) {
   const [lista, setLista] = useState<RelatoLinha[] | null>(null);
   const [filtro, setFiltro] = useState<'todos' | TipoRelato>('todos');
   const [verResolvidos, setVerResolvidos] = useState(false);
   const [imagens, setImagens] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
+  const pedidos = useRef(new Set<string>());
+  const verImagem = useCallback(async (id: string) => {
+    pedidos.current.add(id);
+    const r = await fetch(`/olx/api/admin/relatos?imagem=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const j = (await r.json().catch(() => ({}))) as { imagem?: string | null };
+    if (r.ok && j.imagem) setImagens((m) => ({ ...m, [id]: j.imagem as string }));
+    else setErro('Não consegui abrir o print.');
+  }, []);
   const ler = useCallback(async () => {
     const r = await fetch('/olx/api/admin/relatos', { cache: 'no-store' });
-    if (r.ok) setLista(((await r.json()) as { relatos: RelatoLinha[] }).relatos);
-    else setErro('Não consegui ler os relatos.');
-  }, []);
+    if (!r.ok) return setErro('Não consegui ler os relatos.');
+    const relatos = ((await r.json()) as { relatos: RelatoLinha[] }).relatos;
+    setLista(relatos);
+    for (const x of relatos.filter((y) => y.status === 'novo' && y.temImagem).slice(0, 12)) if (!pedidos.current.has(x.id)) verImagem(x.id);
+  }, [verImagem]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na montagem; o setState só roda depois do fetch
     ler();
@@ -230,12 +241,6 @@ function Relatos({ recados, aoResponder }: { recados: Recado[]; aoResponder: () 
     return () => clearInterval(t);
   }, [ler]);
 
-  async function verImagem(id: string) {
-    const r = await fetch(`/olx/api/admin/relatos?imagem=${encodeURIComponent(id)}`, { cache: 'no-store' });
-    const j = (await r.json().catch(() => ({}))) as { imagem?: string | null };
-    if (r.ok && j.imagem) setImagens((m) => ({ ...m, [id]: j.imagem as string }));
-    else setErro('Não consegui abrir o print.');
-  }
   async function marcar(id: string, status: 'novo' | 'resolvido') {
     const r = await fetch('/olx/api/admin/relatos', { method: 'PATCH', headers: CAB, body: JSON.stringify({ id, status }) });
     if (!r.ok) setErro('Não consegui marcar.');
@@ -279,10 +284,7 @@ function Relatos({ recados, aoResponder }: { recados: Recado[]; aoResponder: () 
       {!lista ? (
         <p className="text-sm text-muted-foreground">Carregando…</p>
       ) : mostrados.length === 0 ? (
-        <p className={texto}>
-          {filtro === 'melhoria' ? 'Nenhuma melhoria em aberto.' : filtro === 'bug' ? 'Nenhum bug em aberto.' : 'Nada em aberto.'} Quando um cliente tocar em “Bugs / melhorias” no painel, o que ele mandar aparece
-          aqui (e no seu Telegram, se você ligou os avisos no seu painel).
-        </p>
+        <p className="text-sm text-muted-foreground">{filtro === 'melhoria' ? 'Nenhuma melhoria em aberto.' : filtro === 'bug' ? 'Nenhum bug em aberto.' : 'Nada em aberto.'}</p>
       ) : (
         <ul className="space-y-3">
           {mostrados.map((r) => {
@@ -492,6 +494,7 @@ export function OlxAdmin() {
           {linhas.length === 0 && <p className="text-sm text-muted-foreground">Nenhum cliente ainda.</p>}
         </section>
       )}
+      <Assistente aba="Admin" api={(c) => `/olx/api/${c}`} />
     </main>
   );
 }

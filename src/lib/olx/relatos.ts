@@ -35,7 +35,7 @@ export const MAX_TEXTO_RELATO = 4000;
 /** ~1,2 MB de imagem em base64: o painel reduz o print para caber folgado. */
 export const MAX_IMAGEM_RELATO = 1_600_000;
 /** Teto por cliente em 24 h, para um clique repetido (ou um abuso) não encher a tabela. */
-export const MAX_RELATOS_DIA = 20;
+export const MAX_RELATOS_DIA = 60;
 
 const IMAGEM_OK = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** O que o navegador pode contar sobre onde o cliente estava. O resto o servidor junta. */
