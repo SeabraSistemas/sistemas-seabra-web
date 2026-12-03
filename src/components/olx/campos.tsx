@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, NEGOCIOS, TIPOS_IMOVEL, ufsInteiras, UFS } from '@/lib/olx/busca-url';
 import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
+import { marcasDaCategoria } from '@/lib/olx/catalogo-marcas';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import type { CategoriaOlx, FiltrosBusca } from '@/lib/olx/tipos';
 import { SEM_PRINT } from '@/components/olx/print-da-tela';
@@ -276,11 +277,17 @@ export const MAX_VARIACOES = 10;
 
 export type Exemplo = { titulo: string; cidade: string; preco: number };
 /** Anúncio de mentira para a prévia da mensagem. */
-export const EXEMPLO: Record<'carros' | 'imoveis' | 'produto', Exemplo> = {
+export const EXEMPLO: Record<'carros' | 'motos' | 'caminhoes' | 'imoveis' | 'produto', Exemplo> = {
   carros: { titulo: 'Toyota Hilux CD SRX 4X4 2024', cidade: 'Joinville', preco: 275900 },
+  motos: { titulo: 'Honda CB 500X 2023', cidade: 'Joinville', preco: 42900 },
+  caminhoes: { titulo: 'Volvo FH 540 6x4 2021', cidade: 'Joinville', preco: 690000 },
   imoveis: { titulo: 'Apartamento 2 quartos com suíte no Centro', cidade: 'Joinville', preco: 450000 },
-  produto: { titulo: 'Vara de pesca Shimano 1,80 m', cidade: 'Joinville', preco: 350 },
+  produto: { titulo: 'Trator Massey Ferguson 4275 4x4 2015', cidade: 'Joinville', preco: 185000 },
 };
+
+/** O anúncio de exemplo da categoria (sem busca, o de carro). */
+export const exemploDaCategoria = (categoria: CategoriaOlx | null | undefined): Exemplo =>
+  categoria === 'todas' ? EXEMPLO.produto : categoria ? EXEMPLO[categoria] : EXEMPLO.carros;
 
 /**
  * Variações da mensagem, uma caixa para cada; cada envio sorteia uma. Sem quebra de linha (vai numa mensagem
@@ -458,8 +465,9 @@ export function OQueBuscar({ m, mudar, semCategoria = false }: { m: FiltrosBusca
     if (m.modelos.length >= MAX_MODELOS) return;
     mudar({ modelos: [...m.modelos, { marca, modelo }] });
   }
-  const resumoMarcas =
-    m.marcas.length === 0 ? 'Todas as marcas' : m.marcas.length <= 3 ? m.marcas.map((s) => marcaPorSlug(s)?.nome ?? s).join(', ') : `${m.marcas.length} marcas`;
+  const outrasMarcas = marcasDaCategoria(m.categoria);
+  const nomeDaMarca = (s: string) => (carros ? marcaPorSlug(s)?.nome : outrasMarcas.find((x) => x.slug === s)?.nome) ?? s;
+  const resumoMarcas = m.marcas.length === 0 ? 'Todas as marcas' : m.marcas.length <= 3 ? m.marcas.map(nomeDaMarca).join(', ') : `${m.marcas.length} marcas`;
   const resumoModelos = m.modelos.length === 0 ? 'Todos os modelos' : `${m.modelos.length} ${m.modelos.length === 1 ? 'modelo marcado' : 'modelos marcados'}`;
 
   return (
@@ -519,6 +527,21 @@ export function OQueBuscar({ m, mudar, semCategoria = false }: { m: FiltrosBusca
         </>
       )}
 
+      {outrasMarcas.length > 0 && (
+        <>
+          <Rotulo texto="Marcas" dica={m.marcas.length >= MAX_MARCAS ? `Limite de ${MAX_MARCAS} marcas por busca.` : undefined}>
+            <ListaMarcar
+              resumo={resumoMarcas}
+              opcoes={outrasMarcas.map((x) => ({ valor: x.slug, rotulo: x.nome }))}
+              marcados={marcasMarcadas}
+              alternar={trocarMarca}
+              limpar={() => mudar({ marcas: [], modelos: [] })}
+              filtro="Achar a marca…"
+            />
+          </Rotulo>
+        </>
+      )}
+
       {m.categoria === 'imoveis' && (
         <>
           <Rotulo texto="Negócio">
@@ -544,12 +567,16 @@ export function OQueBuscar({ m, mudar, semCategoria = false }: { m: FiltrosBusca
           m.categoria === 'todas'
             ? m.termo.trim()
               ? 'O que você digitaria na busca da OLX.'
-              : 'Em todas as categorias, escreva o produto (ex.: celular, computador…): sem isso a busca traz de tudo.'
+              : 'Em todas as categorias, escreva o produto (ex.: trator, lancha, jet ski…): sem isso a busca traz de tudo.'
             : m.categoria === 'imoveis'
               ? 'Ex.: frente mar, piscina, nome do bairro.'
-              : carros && m.marcas.length > 1
-                ? 'Vale para todas as marcas marcadas. Ex.: 4x4, diesel, automático.'
-                : 'Ex.: 4x4, diesel, automático.'
+              : m.categoria === 'motos'
+                ? 'Ex.: CB 500, Titan, XRE.'
+                : m.categoria === 'caminhoes'
+                  ? 'Ex.: 6x4, cavalo, baú.'
+                  : carros && m.marcas.length > 1
+                    ? 'Vale para todas as marcas marcadas. Ex.: 4x4, diesel, automático.'
+                    : 'Ex.: 4x4, diesel, automático.'
         }
       >
         <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} />

@@ -21,6 +21,7 @@ import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa as tarefaBruta } fr
 import { diagnosticar, problemasDaVigia, resumirDiagnostico, textoDiagnostico, type EntradaDiagnostico } from '@/lib/olx/diagnostico';
 import { compararVigia } from '@/lib/olx/vigia';
 import { VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
+import { MARCAS_MOTO, tituloDasMarcas } from '@/lib/olx/catalogo-marcas';
 
 /** Nos testes do robô a configuração guiada já terminou; o teste próprio dela usa `tarefaBruta`. */
 const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1 } } : cfg, ...resto);
@@ -571,7 +572,7 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   assert.deepEqual(imovel.regras.cidades, ['Joinville', 'Curitiba']);
   assert.deepEqual([imovel.regras.anoMin, imovel.regras.kmMax], [null, null]);
   assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc/joinville?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr/curitiba?sf=1']);
-  assert.deepEqual([moto.montada?.marcas, moto.montada?.modelos], [[], []]);
+  assert.deepEqual([moto.montada?.marcas, moto.montada?.modelos], [['honda'], []], 'moto tem marca (desde 03/12/2026), sem modelo');
 
   // tarefa: página 1 de cada lugar antes da página 2
   const cfg = { ...configPadrao(), buscas: [{ ...imovel, maxPaginas: 2 }] };
@@ -1041,4 +1042,55 @@ test('vigia: rodada de 5 em 5 min manda ao admin no Telegram, com o botão do pa
     tg.esquecerBot();
     a.usarRepo(null);
   }
+});
+
+test('marcas de moto no endereço e de caminhão no título (conferidos na OLX em 03/12/2026)', () => {
+  // motos: as 147 marcas do filtro da OLX; o nome vira o caminho, e L'Aquila perde o apóstrofo
+  assert.equal(MARCAS_MOTO.length, 147);
+  const slugs = new Set(MARCAS_MOTO.map((m) => m.slug));
+  for (const s of ['honda', 'yamaha', 'harley-davidson', 'royal-enfield', 'cfmoto', 'mv-agusta', 'moto-chefe', 'mobilli', 'casa-do-triciclo', 'lon-v', 'laquila']) assert.ok(slugs.has(s), s);
+  assert.equal(MARCAS_MOTO[0].slug, 'honda', 'as mais procuradas primeiro');
+
+  const moto = { ...filtrosVazios('motos'), marcas: ['honda', 'yamaha'], ufs: ['sc'] };
+  const urls = montarUrlsBusca(moto, { ...REGRAS_VAZIAS, anoMin: 2020 });
+  assert.deepEqual(urls, [
+    'https://www.olx.com.br/autos-e-pecas/motos/honda/estado-sc?rs=2020&sf=1',
+    'https://www.olx.com.br/autos-e-pecas/motos/yamaha/estado-sc?rs=2020&sf=1',
+  ]);
+  assert.equal(rotuloEndereco(urls[1], moto), 'Yamaha · SC');
+  assert.equal(nomeAutomatico(moto), 'Motos Honda, Yamaha · SC');
+  assert.match(descreverBusca(moto, REGRAS_VAZIAS), /^Motos: Honda, Yamaha · SC/);
+
+  // caminhões: a OLX ignora a marca no endereço, então ele é um só e o título decide
+  const caminhao = { ...filtrosVazios('caminhoes'), marcas: ['volvo', 'mercedes-benz'], ufs: ['sc'] };
+  assert.deepEqual(montarUrlsBusca(caminhao, REGRAS_VAZIAS), ['https://www.olx.com.br/autos-e-pecas/caminhoes/estado-sc?sf=1']);
+  for (const t of ['Volvo FH 540 6x4', 'VOLVO FH540 GLOBETROTTER', 'ACTROS 2651', 'Mercedes bens 710', 'MB 1620 truck', 'M.Benz Atego 2426']) assert.ok(tituloDasMarcas(t, caminhao.marcas), t);
+  for (const t of ['Scania R540 6x4', 'VW Constellation 24.280', 'Caminhão câmbio manual']) assert.equal(tituloDasMarcas(t, caminhao.marcas), false, t);
+  assert.ok(tituloDasMarcas('MAN TGX 28.440 2018', ['man']));
+  assert.equal(tituloDasMarcas('Caminhão manual toco', ['man']), false, '"manual" não é MAN');
+  assert.ok(tituloDasMarcas('Qualquer caminhão', []), 'sem marca, tudo serve');
+
+  const r = REGRAS_VAZIAS;
+  assert.equal(aplicarRegras(anuncio({ titulo: 'Volvo FH 460' }), r, AGORA, caminhao).ok, true);
+  assert.match(aplicarRegras(anuncio({ titulo: 'Scania R450' }), r, AGORA, caminhao).motivo!, /marcas escolhidas/);
+  assert.equal(aplicarRegras(anuncio({ titulo: 'Scania R450' }), r, AGORA, moto).ok, true, 'moto não passa pelo filtro do título');
+
+  // config: marca de caminhão desconhecida sai; moto não tem modelo
+  const c = normalizarConfig({
+    buscas: [
+      { montada: { categoria: 'caminhoes', marcas: ['volvo', 'tesla', 'scania'], ufs: ['sc'] } },
+      { montada: { categoria: 'motos', marcas: ['honda'], modelos: [{ marca: 'honda', modelo: 'cg-160' }], ufs: ['sc'] } },
+    ],
+  });
+  assert.deepEqual(c.buscas[0].montada?.marcas, ['volvo', 'scania']);
+  assert.deepEqual(c.buscas[1].montada?.modelos, []);
+  assert.equal(c.buscas[1].url, 'https://www.olx.com.br/autos-e-pecas/motos/honda/estado-sc?sf=1');
+
+  // trocar as marcas do caminhão reavalia os anúncios já achados, como uma regra nova
+  const depois = { ...c, buscas: c.buscas.map((b, i) => (i === 0 ? { ...b, montada: { ...b.montada!, marcas: ['scania'] } } : b)) };
+  assert.deepEqual(buscasComRegrasNovas(c, depois), [c.buscas[0].id]);
+  const lead: Lead = { id: '9', url: 'https://x', titulo: 'Volvo FH 540', preco: null, cidade: 'Joinville', buscaId: c.buscas[0].id, status: 'fila', motivo: null, encontradoEm: AGORA, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false };
+  const re = reavaliarComRegrasNovas([lead], depois.buscas, AGORA);
+  assert.equal(re.leads[0].status, 'ignorado');
+  assert.match(re.leads[0].motivo!, /marcas escolhidas/);
 });

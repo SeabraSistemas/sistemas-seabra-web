@@ -1,4 +1,5 @@
-import type { Anuncio, Regras } from '@/lib/olx/tipos';
+import { tituloDasMarcas } from '@/lib/olx/catalogo-marcas';
+import type { Anuncio, FiltrosBusca, Regras } from '@/lib/olx/tipos';
 
 const sem = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const chaveCidade = (s: string) => sem(s).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -18,8 +19,11 @@ export interface Veredito {
   motivo: string | null;
 }
 
-/** O anúncio atende às exigências da busca? Devolve o PRIMEIRO motivo de recusa. */
-export function aplicarRegras(a: Anuncio, r: Regras, agora: number): Veredito {
+/**
+ * O anúncio atende às exigências da busca? Devolve o PRIMEIRO motivo de recusa. `montada` traz as marcas de
+ * caminhão, que a OLX não filtra e ficam conferidas aqui pelo título.
+ */
+export function aplicarRegras(a: Anuncio, r: Regras, agora: number, montada: Pick<FiltrosBusca, 'categoria' | 'marcas'> | null = null): Veredito {
   const no = (motivo: string): Veredito => ({ ok: false, motivo });
   const titulo = sem(a.titulo);
 
@@ -37,6 +41,7 @@ export function aplicarRegras(a: Anuncio, r: Regras, agora: number): Veredito {
     if (r.anoMax != null && a.ano > r.anoMax) return no(`ano acima de ${r.anoMax}`);
   }
   if (r.kmMax != null && a.km != null && a.km > r.kmMax) return no(`km acima de ${r.kmMax}`);
+  if (montada?.categoria === 'caminhoes' && !tituloDasMarcas(a.titulo, montada.marcas)) return no('não é das marcas escolhidas');
   for (const p of r.palavrasObrigatorias) {
     if (p.trim() && !titulo.includes(sem(p.trim()))) return no(`falta "${p.trim()}" no título`);
   }

@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowLeft, Bell, Check, Download, ExternalLink, FileSpre
 import { Assistente } from '@/components/olx/Assistente';
 import { ConfiguracaoGuiada } from '@/components/olx/ConfiguracaoGuiada';
 import { diagnosticar, type Destino } from '@/lib/olx/diagnostico';
-import { campo, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, EXEMPLO, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
+import { campo, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, exemploDaCategoria, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -793,7 +793,7 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               <Variacoes
                 valor={b.mensagens}
                 minimo={0}
-                exemplo={m?.categoria === 'imoveis' ? EXEMPLO.imoveis : m?.categoria === 'todas' ? EXEMPLO.produto : EXEMPLO.carros}
+                exemplo={exemploDaCategoria(m?.categoria)}
                 onChange={(v) => editar(i, (x) => ({ ...x, mensagens: v }))}
                 vazio={<p className="text-xs text-muted-foreground">Esta busca usa a mensagem padrão, que fica na aba Mensagem e horários.</p>}
               />
@@ -863,7 +863,7 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
           Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. “Bom dia” vira “Boa tarde” depois
           do meio-dia, sozinho. Mensagem curta e sem link responde mais e chama menos atenção.
         </p>
-        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={EXEMPLO.carros} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
+        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={exemploDaCategoria(cfg.buscas.find((b) => b.ativa && b.montada)?.montada?.categoria)} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">

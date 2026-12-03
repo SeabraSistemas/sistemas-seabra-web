@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Ban, Bike, Car, CircleCheck, Clock, Download, ExternalLink, Home, Loader2, MessageCircle, Package, Search, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { campo, Etiquetas, EXEMPLO, FaixaLivre, Numero, OndeBuscar, OQueBuscar, Rotulo, Variacoes } from '@/components/olx/campos';
+import { campo, Etiquetas, exemploDaCategoria, FaixaLivre, Numero, OndeBuscar, OQueBuscar, Rotulo, Variacoes } from '@/components/olx/campos';
 import { CATEGORIAS, descreverBusca, filtrosVazios, nomeAutomatico } from '@/lib/olx/busca-url';
 import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -28,28 +28,52 @@ const RITMOS = [
   { dia: 20, hora: 5, rotulo: 'Mais' },
 ];
 
-const exemploDe = (m: FiltrosBusca) => (m.categoria === 'imoveis' ? EXEMPLO.imoveis : m.categoria === 'todas' ? EXEMPLO.produto : EXEMPLO.carros);
+/** As buscas que a configuração guiada mexe: a primeira busca montada e ligada de cada categoria, na ordem dos cartões. */
+function geridas(c: Config): Busca[] {
+  return OPCOES_CATEGORIA.map(({ k }) => c.buscas.find((b) => b.ativa && b.montada?.categoria === k)).filter((b): b is Busca => b != null);
+}
 
-/** A configuração trabalha na primeira busca montada pelos campos; sem nenhuma, cria uma no topo. */
-function comBusca(c: Config): Config {
-  if (c.buscas.some((b) => b.montada)) return c;
-  const nova: Busca = {
-    id: `busca${Date.now().toString(36)}`,
-    nome: nomeAutomatico(filtrosVazios()),
+/** Busca nova da categoria; com outra já marcada, herda dela o lugar e as escolhas que valem para todas. */
+function novaBusca(categoria: CategoriaOlx, base: Busca | undefined): Busca {
+  const montada: FiltrosBusca = { ...filtrosVazios(categoria), ufs: base?.montada?.ufs ?? [], municipios: base?.montada?.municipios ?? [] };
+  return {
+    id: `busca${Date.now().toString(36)}${categoria}`,
+    nome: nomeAutomatico(montada),
     ativa: true,
-    montada: filtrosVazios(),
+    montada,
     url: '',
     urls: [],
     maxPaginas: 2,
-    regras: { ...REGRAS_VAZIAS, apenasParticular: true, idadeMaxDias: 7 },
+    regras: {
+      ...REGRAS_VAZIAS,
+      apenasParticular: base?.regras.apenasParticular ?? true,
+      idadeMaxDias: base ? base.regras.idadeMaxDias : 7,
+      palavrasProibidas: base?.regras.palavrasProibidas ?? [],
+    },
     mensagens: [],
   };
-  return { ...c, buscas: [nova, ...c.buscas] };
+}
+
+/** Muda os campos da busca e, se o nome ainda é o automático, o nome junto. */
+function comFiltro(y: Busca, p: Partial<FiltrosBusca>): Busca {
+  if (!y.montada) return y;
+  const montada = { ...y.montada, ...p };
+  const automatico = !y.nome.trim() || y.nome === 'Nova busca' || y.nome === nomeAutomatico(y.montada);
+  return { ...y, montada, nome: automatico ? nomeAutomatico(montada) : y.nome };
+}
+
+/** Sem nenhuma categoria marcada: religa a primeira busca montada que existir, ou começa por carros. */
+function comBusca(c: Config): Config {
+  if (geridas(c).length > 0) return c;
+  const parada = c.buscas.find((b) => b.montada);
+  if (parada) return { ...c, buscas: c.buscas.map((b) => (b.id === parada.id ? { ...b, ativa: true } : b)) };
+  return { ...c, buscas: [novaBusca('carros', undefined), ...c.buscas] };
 }
 
 /**
  * Primeiro acesso: uma pergunta por tela, com Voltar e Próximo, até o robô estar pronto. Cada Próximo grava a
  * configuração e a tela em que a pessoa está (fechou a aba, volta ali). O robô só trabalha depois da última tela.
+ * Cada categoria marcada é uma busca; lugar, palavras excluídas e "só particular" valem para todas.
  */
 export function ConfiguracaoGuiada({
   inicial,
@@ -66,15 +90,17 @@ export function ConfiguracaoGuiada({
   concluir: (c: Config) => Promise<boolean>;
 }) {
   const [c, setC] = useState(() => comBusca(inicial));
+  // Busca que já existia é desligada ao desmarcar a categoria (guarda o histórico); a criada aqui é apagada.
+  const [existentes] = useState(() => new Set(inicial.buscas.map((b) => b.id)));
   const [passo, setPasso] = useState(() => Math.min(Math.max(inicial.inicio.passo, 0), TELAS_INICIO - 1));
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
-  const i = c.buscas.findIndex((b) => b.montada);
-  const b = c.buscas[i];
-  const m = b.montada as FiltrosBusca;
+  const g = geridas(c);
+  const primeiraBusca = g[0];
   const r = c.ritmo;
-  const temAno = CATEGORIAS[m.categoria].temAno;
+  const algumTemAno = g.some((b) => CATEGORIAS[(b.montada as FiltrosBusca).categoria].temAno);
+  const rotuloDe = (b: Busca) => OPCOES_CATEGORIA.find((o) => o.k === b.montada?.categoria)?.rotulo ?? '';
 
   // Na tela da extensão, o painel confere a cada 5 s se ela já entrou.
   useEffect(() => {
@@ -87,25 +113,57 @@ export function ConfiguracaoGuiada({
     setC(f);
     setErro(null);
   };
-  const filtro = (p: Partial<FiltrosBusca>) =>
-    mexer((x) => ({
-      ...x,
-      buscas: x.buscas.map((y, j) => {
-        if (j !== i || !y.montada) return y;
-        const montada = { ...y.montada, ...p };
-        const automatico = !y.nome.trim() || y.nome === 'Nova busca' || y.nome === nomeAutomatico(y.montada);
-        return { ...y, ativa: true, montada, nome: automatico ? nomeAutomatico(montada) : y.nome };
-      }),
-    }));
-  const regra = (p: Partial<Regras>) => mexer((x) => ({ ...x, buscas: x.buscas.map((y, j) => (j === i ? { ...y, regras: { ...y.regras, ...p } } : y)) }));
+  const naBusca = (id: string, f: (b: Busca) => Busca) => mexer((x) => ({ ...x, buscas: x.buscas.map((y) => (y.id === id ? f(y) : y)) }));
+  const emTodas = (f: (b: Busca) => Busca) =>
+    mexer((x) => {
+      const ids = new Set(geridas(x).map((y) => y.id));
+      return { ...x, buscas: x.buscas.map((y) => (ids.has(y.id) ? f(y) : y)) };
+    });
+  const filtroDe = (id: string, p: Partial<FiltrosBusca>) => naBusca(id, (y) => comFiltro(y, p));
+  const regraDe = (id: string, p: Partial<Regras>) => naBusca(id, (y) => ({ ...y, regras: { ...y.regras, ...p } }));
+  const regraTodas = (p: Partial<Regras>) => emTodas((y) => ({ ...y, regras: { ...y.regras, ...p } }));
+  /** O lugar é um só: a mudança feita na primeira busca vai igual para as outras. */
+  const lugar = (p: Partial<FiltrosBusca>) => {
+    const base = { ...(primeiraBusca?.montada as FiltrosBusca), ...p };
+    emTodas((y) => comFiltro(y, { ufs: base.ufs, municipios: base.municipios }));
+  };
   const ritmo = (p: Partial<Config['ritmo']>) => mexer((x) => ({ ...x, ritmo: { ...x.ritmo, ...p } }));
 
+  /** Marca ou desmarca a categoria. Religar traz de volta a busca guardada, com o lugar e as palavras de agora. */
+  const alternar = (k: CategoriaOlx) =>
+    mexer((x) => {
+      const atuais = geridas(x);
+      const atual = atuais.find((y) => y.montada?.categoria === k);
+      if (atual) {
+        return { ...x, buscas: existentes.has(atual.id) ? x.buscas.map((y) => (y.id === atual.id ? { ...y, ativa: false } : y)) : x.buscas.filter((y) => y.id !== atual.id) };
+      }
+      const base = atuais[0];
+      const guardada = x.buscas.find((y) => !y.ativa && y.montada?.categoria === k);
+      if (!guardada) return { ...x, buscas: [...x.buscas, novaBusca(k, base)] };
+      const religada = (y: Busca): Busca => {
+        const ligada = { ...y, ativa: true };
+        if (!base?.montada) return ligada;
+        const comLugar = comFiltro(ligada, { ufs: base.montada.ufs, municipios: base.montada.municipios });
+        return { ...comLugar, regras: { ...comLugar.regras, palavrasProibidas: base.regras.palavrasProibidas, apenasParticular: base.regras.apenasParticular } };
+      };
+      return { ...x, buscas: x.buscas.map((y) => (y.id === guardada.id ? religada(y) : y)) };
+    });
+
   function problema(): string | null {
-    const g = b.regras;
-    if (passo === 0 && m.categoria === 'todas' && !m.termo.trim()) return 'Escreva o que buscar.';
-    if (passo === 1 && m.ufs.length === 0) return 'Marque pelo menos um estado.';
-    if (passo === 2 && g.precoMin != null && g.precoMax != null && g.precoMin > g.precoMax) return 'O preço inicial está acima do final.';
-    if (passo === 2 && g.anoMin != null && g.anoMax != null && g.anoMin > g.anoMax) return 'O ano inicial está acima do final.';
+    const nomeado = (b: Busca, t: string) => (g.length > 1 ? `${rotuloDe(b)}: ${t.charAt(0).toLowerCase()}${t.slice(1)}` : t);
+    if (passo === 0 && g.length === 0) return 'Marque pelo menos uma categoria.';
+    if (passo === 0) {
+      const semTermo = g.find((b) => b.montada?.categoria === 'todas' && !b.montada.termo.trim());
+      if (semTermo) return nomeado(semTermo, 'Escreva o que buscar.');
+    }
+    if (passo === 1 && g.some((b) => (b.montada?.ufs.length ?? 0) === 0)) return 'Marque pelo menos um estado.';
+    if (passo === 2) {
+      for (const b of g) {
+        const x = b.regras;
+        if (x.precoMin != null && x.precoMax != null && x.precoMin > x.precoMax) return nomeado(b, 'O preço inicial está acima do final.');
+        if (x.anoMin != null && x.anoMax != null && x.anoMin > x.anoMax) return nomeado(b, 'O ano inicial está acima do final.');
+      }
+    }
     if (passo === 3 && !c.mensagensPadrao.some((t) => t.trim())) return 'Escreva a mensagem.';
     if (passo === 3 && c.mensagensPadrao.some((t) => variaveisDesconhecidas(t).length > 0)) return 'A mensagem tem uma variável que não existe.';
     if (passo === 4 && !RITMOS.some((x) => x.dia === r.maxPorDia)) return 'Escolha quantas mensagens por dia.';
@@ -136,8 +194,18 @@ export function ConfiguracaoGuiada({
     if (!ok) setErro('Não consegui salvar. Tente de novo.');
   }
 
-  const titulo = ['O que você quer prospectar na OLX?', 'Onde?', temAno ? 'Preço, ano e km' : 'Faixa de preço', 'Sua mensagem', 'Quantas mensagens por dia?', 'Ligar o robô no seu Chrome', 'Tudo pronto'][passo];
+  const titulo = ['O que você quer prospectar na OLX?', 'Onde?', algumTemAno ? 'Preço, ano e km' : 'Faixa de preço', 'Sua mensagem', 'Quantas mensagens por dia?', 'Ligar o robô no seu Chrome', 'Tudo pronto'][passo];
   const primeira = c.mensagensPadrao.find((t) => t.trim()) ?? '';
+  const exemplo = exemploDaCategoria(primeiraBusca?.montada?.categoria);
+  const cabecalho = (b: Busca) => {
+    if (g.length < 2) return null;
+    const o = OPCOES_CATEGORIA.find((x) => x.k === b.montada?.categoria);
+    return o ? (
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <o.Icone className="size-4" /> {o.rotulo}
+      </div>
+    ) : null;
+  };
 
   return (
     <section className="mx-auto max-w-2xl space-y-5 rounded-xl border border-border bg-card p-5 sm:p-7">
@@ -152,66 +220,87 @@ export function ConfiguracaoGuiada({
       <h2 className="font-display text-2xl">{titulo}</h2>
 
       {passo === 0 && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {OPCOES_CATEGORIA.map(({ k, rotulo, Icone }) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => filtro({ categoria: k, marcas: [], modelos: [] })}
-                className={cn('flex flex-col items-center gap-2 rounded-lg border p-3 text-sm transition-colors', m.categoria === k ? 'border-foreground bg-foreground text-background' : 'border-border hover:border-foreground/60')}
-              >
-                <Icone className="size-6" /> {rotulo}
-              </button>
-            ))}
+            {OPCOES_CATEGORIA.map(({ k, rotulo, Icone }) => {
+              const marcada = g.some((b) => b.montada?.categoria === k);
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={marcada}
+                  onClick={() => alternar(k)}
+                  className={cn('flex flex-col items-center gap-2 rounded-lg border p-3 text-sm transition-colors', marcada ? 'border-foreground bg-foreground text-background' : 'border-border hover:border-foreground/60')}
+                >
+                  <Icone className="size-6" /> {rotulo}
+                </button>
+              );
+            })}
           </div>
-          <OQueBuscar m={m} mudar={filtro} semCategoria />
-          <div className="max-w-md">
-            <Rotulo texto="Excluir anúncios com">
-              <Etiquetas
-                valor={b.regras.palavrasProibidas}
-                onChange={(v) => regra({ palavrasProibidas: v })}
-                placeholder={m.categoria === 'imoveis' ? 'Ex.: permuta' : m.categoria === 'todas' ? 'Ex.: quebrado' : 'Ex.: leilão'}
-                max={40}
-              />
-            </Rotulo>
-          </div>
+          {g.map((b) => (
+            <div key={b.id} className="space-y-2">
+              {cabecalho(b)}
+              <OQueBuscar m={b.montada as FiltrosBusca} mudar={(p) => filtroDe(b.id, p)} semCategoria />
+            </div>
+          ))}
+          {primeiraBusca && (
+            <div className="max-w-md">
+              <Rotulo texto="Excluir anúncios com">
+                <Etiquetas
+                  valor={primeiraBusca.regras.palavrasProibidas}
+                  onChange={(v) => regraTodas({ palavrasProibidas: v })}
+                  placeholder={g.every((b) => b.montada?.categoria === 'imoveis') ? 'Ex.: permuta' : g.every((b) => b.montada?.categoria === 'todas') ? 'Ex.: quebrado' : 'Ex.: leilão'}
+                  max={40}
+                />
+              </Rotulo>
+            </div>
+          )}
         </div>
       )}
 
-      {passo === 1 && <OndeBuscar m={m} mudar={filtro} />}
+      {passo === 1 && primeiraBusca && <OndeBuscar m={primeiraBusca.montada as FiltrosBusca} mudar={lugar} />}
 
       {passo === 2 && (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Rotulo texto="Preço de (R$)">
-              <Numero valor={b.regras.precoMin} onChange={(n) => regra({ precoMin: n })} placeholder="Qualquer" />
-            </Rotulo>
-            <Rotulo texto="Preço até (R$)">
-              <Numero valor={b.regras.precoMax} onChange={(n) => regra({ precoMax: n })} placeholder="Qualquer" />
-            </Rotulo>
-            {temAno && (
-              <>
-                <FaixaLivre titulo="Ano" qualquer="Qualquer ano" vazio={b.regras.anoMin == null && b.regras.anoMax == null} limpar={() => regra({ anoMin: null, anoMax: null })}>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Numero valor={b.regras.anoMin} onChange={(n) => regra({ anoMin: n })} placeholder="de (2018)" aria-label="Ano de" />
-                    <Numero valor={b.regras.anoMax} onChange={(n) => regra({ anoMax: n })} placeholder="até (2024)" aria-label="Ano até" />
-                  </div>
-                </FaixaLivre>
-                <FaixaLivre titulo="Km até" qualquer="Qualquer km" vazio={b.regras.kmMax == null} limpar={() => regra({ kmMax: null })}>
-                  <Numero valor={b.regras.kmMax} onChange={(n) => regra({ kmMax: n })} placeholder="100000" aria-label="Km até" />
-                </FaixaLivre>
-              </>
-            )}
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={b.regras.apenasParticular} onChange={(e) => regra({ apenasParticular: e.target.checked })} /> Só vendedor particular
-          </label>
+        <div className="space-y-5">
+          {g.map((b) => {
+            const temAno = CATEGORIAS[(b.montada as FiltrosBusca).categoria].temAno;
+            return (
+              <div key={b.id} className="space-y-2">
+                {cabecalho(b)}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Rotulo texto="Preço de (R$)">
+                    <Numero valor={b.regras.precoMin} onChange={(n) => regraDe(b.id, { precoMin: n })} placeholder="Qualquer" />
+                  </Rotulo>
+                  <Rotulo texto="Preço até (R$)">
+                    <Numero valor={b.regras.precoMax} onChange={(n) => regraDe(b.id, { precoMax: n })} placeholder="Qualquer" />
+                  </Rotulo>
+                  {temAno && (
+                    <>
+                      <FaixaLivre titulo="Ano" qualquer="Qualquer ano" vazio={b.regras.anoMin == null && b.regras.anoMax == null} limpar={() => regraDe(b.id, { anoMin: null, anoMax: null })}>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Numero valor={b.regras.anoMin} onChange={(n) => regraDe(b.id, { anoMin: n })} placeholder="de (2018)" aria-label="Ano de" />
+                          <Numero valor={b.regras.anoMax} onChange={(n) => regraDe(b.id, { anoMax: n })} placeholder="até (2024)" aria-label="Ano até" />
+                        </div>
+                      </FaixaLivre>
+                      <FaixaLivre titulo="Km até" qualquer="Qualquer km" vazio={b.regras.kmMax == null} limpar={() => regraDe(b.id, { kmMax: null })}>
+                        <Numero valor={b.regras.kmMax} onChange={(n) => regraDe(b.id, { kmMax: n })} placeholder="100000" aria-label="Km até" />
+                      </FaixaLivre>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {primeiraBusca && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={primeiraBusca.regras.apenasParticular} onChange={(e) => regraTodas({ apenasParticular: e.target.checked })} /> Só vendedor particular
+            </label>
+          )}
         </div>
       )}
 
       {passo === 3 && (
-        <Variacoes valor={c.mensagensPadrao.length > 0 ? c.mensagensPadrao : ['']} minimo={1} exemplo={exemploDe(m)} onChange={(v) => mexer((x) => ({ ...x, mensagensPadrao: v }))} />
+        <Variacoes valor={c.mensagensPadrao.length > 0 ? c.mensagensPadrao : ['']} minimo={1} exemplo={exemplo} onChange={(v) => mexer((x) => ({ ...x, mensagensPadrao: v }))} />
       )}
 
       {passo === 4 && (
@@ -302,16 +391,18 @@ export function ConfiguracaoGuiada({
       {passo === 6 && (
         <div className="space-y-4">
           <ul className="space-y-2 text-sm">
-            <li className="flex gap-2">
-              <Search className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {descreverBusca(m, b.regras)}
-            </li>
-            {b.regras.palavrasProibidas.length > 0 && (
+            {g.map((b) => (
+              <li key={b.id} className="flex gap-2">
+                <Search className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {descreverBusca(b.montada as FiltrosBusca, b.regras)}
+              </li>
+            ))}
+            {primeiraBusca && primeiraBusca.regras.palavrasProibidas.length > 0 && (
               <li className="flex gap-2">
-                <Ban className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> Exclui: {b.regras.palavrasProibidas.join(', ')}
+                <Ban className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> Exclui: {primeiraBusca.regras.palavrasProibidas.join(', ')}
               </li>
             )}
             <li className="flex gap-2 text-justify hyphens-auto">
-              <MessageCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {renderizar(primeira, exemploDe(m))}
+              <MessageCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> {renderizar(primeira, exemplo)}
             </li>
             <li className="flex gap-2">
               <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

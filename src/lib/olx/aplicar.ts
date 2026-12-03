@@ -90,7 +90,7 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
           continue;
         }
         ids.add(a.id);
-        const v = aplicarRegras(a, regras, agora);
+        const v = aplicarRegras(a, regras, agora, busca.montada);
         if (v.ok) aFila++;
         extra.push({ id: a.id, url: a.url, titulo: a.titulo, preco: a.preco, cidade: a.cidade, buscaId, status: v.ok ? 'fila' : 'ignorado', motivo: v.motivo, encontradoEm: agora, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false });
       }

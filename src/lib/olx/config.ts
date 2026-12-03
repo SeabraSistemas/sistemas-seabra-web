@@ -1,4 +1,5 @@
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
+import { MARCAS_CAMINHAO } from '@/lib/olx/catalogo-marcas';
 import { configPadrao, TELAS_INICIO, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
@@ -60,11 +61,15 @@ function filtros(v: unknown): FiltrosBusca | null {
   const ufs = [...new Set([...brutas.map(ufValida), ...municipios.map((m) => m.uf)].filter((u): u is string => u != null))];
   // Documento antigo tinha `marca` e `modelo` (um de cada); hoje são listas. Modelo só vale com a marca dele marcada.
   const marcasBrutas = Array.isArray(o.marcas) ? o.marcas : o.marca != null ? [o.marca] : [];
-  const marcas = categoria === 'carros' ? [...new Set(marcasBrutas.map(slugValido).filter((m): m is string => m != null))].slice(0, MAX_MARCAS) : [];
+  // Carros e motos: a marca vai no endereço. Caminhões: só as marcas que o filtro do título conhece.
+  const comMarca = categoria === 'carros' || categoria === 'motos' || categoria === 'caminhoes';
+  const marcas = comMarca
+    ? [...new Set(marcasBrutas.map(slugValido).filter((m): m is string => m != null && (categoria !== 'caminhoes' || MARCAS_CAMINHAO.some((x) => x.slug === m))))].slice(0, MAX_MARCAS)
+    : [];
   const modelosBrutos = Array.isArray(o.modelos) ? o.modelos.map(obj) : o.marca != null && o.modelo != null ? [{ marca: o.marca, modelo: o.modelo }] : [];
   const modelos = modelosBrutos
     .map((m) => ({ marca: slugValido(m.marca), modelo: slugValido(m.modelo) }))
-    .filter((m): m is ModeloCarro => m.marca != null && m.modelo != null && marcas.includes(m.marca))
+    .filter((m): m is ModeloCarro => categoria === 'carros' && m.marca != null && m.modelo != null && marcas.includes(m.marca))
     .filter((m, i, a) => a.findIndex((x) => x.marca === m.marca && x.modelo === m.modelo) === i)
     .slice(0, MAX_MODELOS);
   return {

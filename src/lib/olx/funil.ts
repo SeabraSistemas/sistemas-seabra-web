@@ -69,8 +69,10 @@ export function resumo(leads: Lead[]): Resumo {
  * outra. As duas passaram por normalizarConfig, então comparar o JSON das regras é estável.
  */
 export function buscasComRegrasNovas(antes: Config, depois: Config): string[] {
-  const velhas = new Map(antes.buscas.map((b) => [b.id, JSON.stringify(b.regras)]));
-  return depois.buscas.filter((b) => velhas.has(b.id) && velhas.get(b.id) !== JSON.stringify(b.regras)).map((b) => b.id);
+  // As marcas de caminhão são conferidas pelo título, como as regras: mudar a escolha também reavalia.
+  const chave = (b: Busca) => JSON.stringify([b.regras, b.montada?.categoria === 'caminhoes' ? b.montada.marcas : null]);
+  const velhas = new Map(antes.buscas.map((b) => [b.id, chave(b)]));
+  return depois.buscas.filter((b) => velhas.has(b.id) && velhas.get(b.id) !== chave(b)).map((b) => b.id);
 }
 
 /**
@@ -85,12 +87,13 @@ export function buscasComRegrasNovas(antes: Config, depois: Config): string[] {
  *   Vendedor profissional ainda é barrado na hora do envio; a idade do anúncio só a próxima releitura confere.
  */
 export function reavaliarComRegrasNovas(leads: Lead[], buscas: Busca[], agora: number): { leads: Lead[]; esquecidos: number; barrados: number } {
-  const regras = new Map(buscas.map((b) => [b.id, b.regras]));
+  const porId = new Map(buscas.map((b) => [b.id, b]));
   let barrados = 0;
   const ficam: Lead[] = [];
   for (const l of leads) {
-    const r = regras.get(l.buscaId);
-    if (!r || l.real) {
+    const b = porId.get(l.buscaId);
+    const r = b?.regras;
+    if (!b || !r || l.real) {
       ficam.push(l);
       continue;
     }
@@ -101,7 +104,7 @@ export function reavaliarComRegrasNovas(leads: Lead[], buscas: Busca[], agora: n
       continue;
     }
     const guardado: Anuncio = { id: l.id, url: l.url, titulo: l.titulo, preco: l.preco, km: null, ano: null, cidade: l.cidade, patrocinado: false, publicadoEm: null, vendedor: null };
-    const v = aplicarRegras(guardado, { ...r, idadeMaxDias: null }, agora);
+    const v = aplicarRegras(guardado, { ...r, idadeMaxDias: null }, agora, b.montada);
     if (!v.ok) barrados++;
     ficam.push(v.ok ? (l.status === 'fila' ? l : { ...l, status: 'fila', enviadoEm: null, mensagem: null, motivo: null }) : { ...l, status: 'ignorado', motivo: v.motivo, enviadoEm: null, mensagem: null });
   }

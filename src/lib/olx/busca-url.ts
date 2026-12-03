@@ -1,4 +1,5 @@
 import { MARCAS_CARRO } from '@/lib/olx/catalogo-carros';
+import { marcasDaCategoria } from '@/lib/olx/catalogo-marcas';
 import type { CategoriaOlx, FiltrosBusca, Municipio, NegocioImovel, Regras, TipoImovel } from '@/lib/olx/tipos';
 
 /**
@@ -6,7 +7,8 @@ import type { CategoriaOlx, FiltrosBusca, Municipio, NegocioImovel, Regras, Tipo
  *
  *   carros     /autos-e-pecas/carros-vans-e-utilitarios[/<marca>[/<modelo>]]/estado-<uf>[/<município>]
  *              (várias marcas ou modelos: um endereço para cada, vezes cada lugar)
- *   motos      /autos-e-pecas/motos/estado-<uf>        caminhões  /autos-e-pecas/caminhoes/estado-<uf>
+ *   motos      /autos-e-pecas/motos[/<marca>]/estado-<uf>   (uma marca por endereço; conferido em 03/12/2026)
+ *   caminhões  /autos-e-pecas/caminhoes/estado-<uf>   (sem marca no endereço: ver catalogo-marcas.ts)
  *   imóveis    /imoveis/<venda|aluguel>[/<apartamentos|casas>]/estado-<uf>[/<município>]
  *   qualquer   /estado-<uf>   (sem estado: /brasil, ou só o caminho da categoria)
  *
@@ -83,13 +85,14 @@ export function caminhoMunicipio(m: Municipio): string | null {
   return slug ? `estado-${uf}/${slug}` : null;
 }
 
-/** Limites da escolha de carros: cada marca e cada modelo multiplica os endereços pelos lugares. */
+/** Limites da escolha de marcas e modelos: cada marca e cada modelo multiplica os endereços pelos lugares. */
 export const MAX_MARCAS = 10;
 export const MAX_MODELOS = 20;
 
 /**
  * Caminhos da categoria (sem o estado). Carros: um por modelo escolhido ("/toyota/hilux") e um por marca marcada
- * sem modelo ("/honda"); sem marca, a categoria inteira. As outras categorias têm um caminho só.
+ * sem modelo ("/honda"); motos: um por marca; sem marca, a categoria inteira. As outras categorias têm um caminho
+ * só (as marcas de caminhão ficam no filtro do título).
  */
 export function caminhosCategoria(f: Pick<FiltrosBusca, 'categoria' | 'marcas' | 'modelos' | 'negocio' | 'tipoImovel'>): string[] {
   if (f.categoria === 'carros') {
@@ -100,6 +103,10 @@ export function caminhosCategoria(f: Pick<FiltrosBusca, 'categoria' | 'marcas' |
       const modelos = [...new Set(f.modelos.filter((m) => m.marca === marca).map((m) => slugValido(m.modelo)).filter((m): m is string => m != null))];
       return modelos.length > 0 ? modelos.map((modelo) => `${base}/${marca}/${modelo}`) : [`${base}/${marca}`];
     });
+  }
+  if (f.categoria === 'motos') {
+    const marcas = [...new Set(f.marcas.map(slugValido).filter((m): m is string => m != null))];
+    return marcas.length > 0 ? marcas.map((marca) => `${CATEGORIAS.motos.caminho}/${marca}`) : [CATEGORIAS.motos.caminho];
   }
   if (f.categoria === 'imoveis') return [['imoveis', f.negocio, f.tipoImovel === 'todos' ? null : f.tipoImovel].filter(Boolean).join('/')];
   return [CATEGORIAS[f.categoria].caminho];
@@ -208,11 +215,16 @@ export const montarUrlBusca = (f: FiltrosBusca, r: RegrasUrl): string => montarU
 /** Busca montada vazia, para "Nova busca" e para completar documento antigo. */
 export const filtrosVazios = (categoria: CategoriaOlx = 'carros'): FiltrosBusca => ({ categoria, ufs: [], municipios: [], termo: '', marcas: [], modelos: [], negocio: 'venda', tipoImovel: 'apartamentos' });
 
-const nomeMarca = (slug: string): string => MARCAS_CARRO.find((m) => m.slug === slug)?.nome ?? slug;
+const nomeMarca = (slug: string, categoria: CategoriaOlx = 'carros'): string =>
+  (categoria === 'carros' ? MARCAS_CARRO : marcasDaCategoria(categoria)).find((m) => m.slug === slug)?.nome ?? slug;
 const nomeModelo = (marca: string, modelo: string): string => MARCAS_CARRO.find((m) => m.slug === marca)?.modelos.find((m) => m.slug === modelo)?.nome ?? modelo;
 
-/** Os carros escolhidos, na ordem das marcas: "Toyota Hilux", "Honda" (marca inteira). `curto` tira a marca do modelo. */
+/**
+ * Os veículos escolhidos, na ordem das marcas: "Toyota Hilux", "Honda" (marca inteira). `curto` tira a marca do
+ * modelo. Motos e caminhões só têm marca.
+ */
 function veiculos(f: Pick<FiltrosBusca, 'categoria' | 'marcas' | 'modelos'>, curto = false): string[] {
+  if (f.categoria === 'motos' || f.categoria === 'caminhoes') return f.marcas.map((m) => nomeMarca(m, f.categoria));
   if (f.categoria !== 'carros') return [];
   return f.marcas.flatMap((marca) => {
     const modelos = f.modelos.filter((m) => m.marca === marca);
@@ -227,6 +239,8 @@ export function rotuloEndereco(url: string, f: FiltrosBusca | null): string {
   if (!f || caminhosCategoria(f).length < 2) return lugar;
   try {
     const partes = new URL(url).pathname.split('/').filter(Boolean);
+    const moto = partes.indexOf('motos');
+    if (moto >= 0 && partes[moto + 1] && !partes[moto + 1].startsWith('estado-')) return `${nomeMarca(partes[moto + 1], 'motos')} · ${lugar}`;
     const i = partes.indexOf('carros-vans-e-utilitarios');
     if (i < 0) return lugar;
     const depois = partes.slice(i + 1);
@@ -250,7 +264,9 @@ export function nomeAutomatico(f: FiltrosBusca): string {
   const oque =
     f.categoria === 'carros'
       ? lista(veiculos(f, true)) || (termo ? `Carros: ${termo}` : 'Carros')
-      : f.categoria === 'imoveis'
+      : (f.categoria === 'motos' || f.categoria === 'caminhoes') && f.marcas.length > 0
+        ? `${CATEGORIAS[f.categoria].nome} ${lista(veiculos(f))}`
+        : f.categoria === 'imoveis'
         ? `${f.tipoImovel === 'casas' ? 'Casas' : f.tipoImovel === 'apartamentos' ? 'Apartamentos' : 'Imóveis'} ${f.negocio === 'venda' ? 'à venda' : 'para alugar'}`
         : f.categoria === 'todas'
           ? maiuscula(termo) || 'Qualquer produto'
@@ -266,7 +282,11 @@ export function descreverBusca(f: FiltrosBusca, r: Regras): string {
   const oque =
     f.categoria === 'imoveis'
       ? `${f.tipoImovel === 'todos' ? 'Imóveis' : TIPOS_IMOVEL[f.tipoImovel]} para ${f.negocio === 'venda' ? 'comprar' : 'alugar'}`
-      : veiculos(f).join(', ') || CATEGORIAS[f.categoria].nome;
+      : f.categoria === 'carros'
+        ? veiculos(f).join(', ') || CATEGORIAS.carros.nome
+        : f.marcas.length > 0
+          ? `${CATEGORIAS[f.categoria].nome}: ${veiculos(f).join(', ')}`
+          : CATEGORIAS[f.categoria].nome;
   const partes = [f.termo.trim() ? `${oque} · "${f.termo.trim()}"` : oque];
   const onde = [...f.municipios.map((m) => m.nome), ...ufsInteiras(f).map((u) => u.toUpperCase())];
   partes.push(onde.length > 0 ? onde.join(', ') : 'Brasil');
