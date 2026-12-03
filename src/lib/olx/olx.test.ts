@@ -14,7 +14,7 @@ import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegra
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
-import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, TELAS_INICIO, type Anuncio, type Lead } from '@/lib/olx/tipos';
+import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, TELAS_CONFIGURACAO, TELAS_INICIO, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
 import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa as tarefaBruta } from '@/lib/olx/tarefa';
@@ -24,7 +24,7 @@ import { VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
 import { MARCAS_MOTO, tituloDasMarcas } from '@/lib/olx/catalogo-marcas';
 
 /** Nos testes do robô a configuração guiada já terminou; o teste próprio dela usa `tarefaBruta`. */
-const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1 } } : cfg, ...resto);
+const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1, acompanhadoEm: 1 } } : cfg, ...resto);
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
 const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
@@ -909,12 +909,19 @@ test('recados: o admin escreve, o cliente vê o número dos não lidos e ao abri
 test('configuração guiada: o robô só trabalha depois dela, o progresso volta normalizado e o teto do ritmo vale', () => {
   const agora = new Date('2026-12-03T10:00:00-03:00').getTime(); // quinta, 10h: dentro do horário
   const cfg = normalizarConfig({ buscas: [{ id: 'b1', nome: 'B1', url: 'https://www.olx.com.br/estado-sc?q=hilux' }] });
-  assert.deepEqual(cfg.inicio, { passo: 0, concluidoEm: null }, 'config de antes de 03/12 começa a configuração guiada');
+  assert.deepEqual(cfg.inicio, { passo: 0, concluidoEm: null, acompanhadoEm: null }, 'config de antes de 03/12 começa a configuração guiada');
   const t = tarefaBruta(cfg, [], estadoRoboVazio(), agora);
   assert.ok(t.tipo === 'nada' && t.motivo.startsWith('configuração inicial'));
-  assert.equal(tarefaBruta({ ...cfg, inicio: { passo: 6, concluidoEm: agora } }, [], estadoRoboVazio(), agora).tipo, 'buscar');
-  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 'ontem' } }).inicio, { passo: TELAS_INICIO - 1, concluidoEm: null });
-  assert.deepEqual(normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio, { passo: 3, concluidoEm: 1764770000000 });
+  // O robô trabalha já nas telas da busca, do ensaio e do envio (acompanhadoEm ainda vazio).
+  assert.equal(tarefaBruta({ ...cfg, inicio: { passo: 7, concluidoEm: agora, acompanhadoEm: null } }, [], estadoRoboVazio(), agora).tipo, 'buscar');
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 'ontem' } }).inicio, { passo: TELAS_CONFIGURACAO - 1, concluidoEm: null, acompanhadoEm: null }, 'sem a configuração feita, não passa da tela do resumo');
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 1764770000000, acompanhadoEm: null } }).inicio, { passo: TELAS_INICIO - 1, concluidoEm: 1764770000000, acompanhadoEm: null });
+  assert.deepEqual(
+    normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio,
+    { passo: 3, concluidoEm: 1764770000000, acompanhadoEm: 1764770000000 },
+    'quem terminou antes das telas da busca, do ensaio e do envio não volta para elas',
+  );
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 8, concluidoEm: 1764770000000, acompanhadoEm: 'x' } }).inicio, { passo: 8, concluidoEm: 1764770000000, acompanhadoEm: null });
   const r = normalizarConfig({ ritmo: { maxPorDia: 500, maxPorHora: 60, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
   assert.deepEqual([r.maxPorDia, r.maxPorHora, r.intervaloMinSeg, r.intervaloMaxSeg], [MAX_POR_DIA, MAX_POR_HORA, INTERVALO_MIN_SEG, INTERVALO_MIN_SEG]);
   // Os três ritmos da tela (50, 100, 200): dentro dos tetos e alcançáveis no dia de 7h às 17h pelo intervalo médio
@@ -934,7 +941,7 @@ function contaSaudavel(o: { agora?: number; minSemSinal?: number } = {}): Entrad
   const config = {
     ...configPadrao(),
     modoSimulado: false,
-    inicio: { passo: TELAS_INICIO - 1, concluidoEm: agora - 24 * H },
+    inicio: { passo: TELAS_INICIO - 1, concluidoEm: agora - 24 * H, acompanhadoEm: agora - 24 * H },
     buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }],
   };
   const estado = {
@@ -967,8 +974,8 @@ test('diagnóstico: conta saudável dá tudo certo; cada defeito aparece com o q
   assert.equal(sem.find((i) => i.id === 'extensao')?.nivel, 'erro');
   assert.equal(sem.find((i) => i.id === 'sinal'), undefined, 'sem extensão, não fala de sinal');
   assert.equal(achar({ ...base, config: { ...base.config, modoSimulado: true } }, 'envio')?.nivel, 'aviso');
-  assert.match(achar({ ...base, config: { ...base.config, inicio: { passo: 2, concluidoEm: null } } }, 'configuracao')!.detalhe!, /tela 3 de 7/);
-  assert.equal(achar({ ...base, papel: 'admin', config: { ...base.config, inicio: { passo: 0, concluidoEm: null } } }, 'configuracao'), undefined, 'admin não passa pela configuração');
+  assert.match(achar({ ...base, config: { ...base.config, inicio: { passo: 2, concluidoEm: null, acompanhadoEm: null } } }, 'configuracao')!.detalhe!, /tela 3 de 10/);
+  assert.equal(achar({ ...base, papel: 'admin', config: { ...base.config, inicio: { passo: 0, concluidoEm: null, acompanhadoEm: null } } }, 'configuracao'), undefined, 'admin não passa pela configuração');
   assert.equal(achar({ ...base, estado: { ...base.estado, pausadoAte: AGORA + H } }, 'pausa')?.nivel, 'erro');
   assert.equal(achar({ ...base, config: { ...base.config, buscas: [] } }, 'buscas')?.nivel, 'erro');
   assert.equal(achar({ ...base, config: { ...base.config, mensagensPadrao: ['Oi {nome_errado}'] } }, 'mensagem')?.nivel, 'erro');
@@ -986,7 +993,7 @@ test('vigia: só avisa o que para o robô, no horário, depois de 30 min calado;
   const base = contaSaudavel({ minSemSinal: 45 });
   assert.equal(problemasDaVigia({ ...base, agora: AGORA + 5 * H, estado: { ...base.estado, extensaoVistaEm: AGORA + 5 * H - 45 * 60_000 } }), null, '20h: fora do horário, nada a dizer');
   assert.equal(problemasDaVigia({ ...base, config: { ...base.config, pausado: true } }), null, 'pausado pelo cliente');
-  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, inicio: { passo: 1, concluidoEm: null } } }), null, 'ainda na configuração');
+  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, inicio: { passo: 1, concluidoEm: null, acompanhadoEm: null } } }), null, 'ainda na configuração');
   assert.equal(problemasDaVigia({ ...base, assinaturaValida: false }), null);
   assert.deepEqual(problemasDaVigia({ ...contaSaudavel(), config: { ...contaSaudavel().config, modoSimulado: true } }), {}, 'ensaio não é parada');
 

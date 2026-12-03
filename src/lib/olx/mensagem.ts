@@ -4,6 +4,8 @@
  *   {titulo} {cidade} {preco}   → dados do anúncio
  *   [Olá|Oi|Bom dia]            → sorteia uma das opções
  */
+import type { Config, Lead } from '@/lib/olx/tipos';
+
 export interface ContextoMensagem {
   titulo: string;
   cidade: string;
@@ -68,4 +70,12 @@ export function escolherTemplate(daBusca: string[], padrao: string[], sorteio: (
   const lista = (daBusca.length > 0 ? daBusca : padrao).filter((t) => t.trim());
   if (lista.length === 0) return null;
   return lista[Math.min(lista.length - 1, Math.floor(sorteio() * lista.length))];
+}
+
+/** A mensagem que o anúncio pronto vai receber (uma das variações, a mesma a cada atualização da tela). */
+export function previaDoLead(l: Lead, cfg: Config, agora: number): string | null {
+  const busca = cfg.buscas.find((b) => b.id === l.buscaId);
+  const sorteio = sorteioFixo(l.id);
+  const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
+  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: (l.cidade.split(',')[0] ?? '').trim(), preco: l.preco, agora }, sorteio) : null;
 }

@@ -1,6 +1,6 @@
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
 import { MARCAS_CAMINHAO } from '@/lib/olx/catalogo-marcas';
-import { configPadrao, TELAS_INICIO, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { configPadrao, TELAS_CONFIGURACAO, TELAS_INICIO, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -129,11 +129,18 @@ export const RITMOS_PRONTOS = [
   { rotulo: 'Rápido', maxPorDia: 200, maxPorHora: 25, intervaloMinSeg: INTERVALO_MIN_SEG, intervaloMaxSeg: 160 },
 ] as const;
 
-/** Sem o campo (config de antes de 03/12/2026), a configuração guiada ainda não foi feita. */
+/**
+ * Sem o campo (config de antes de 03/12/2026), a configuração guiada ainda não foi feita. Sem `acompanhadoEm` (antes
+ * das telas da busca, do ensaio e do envio), quem já tinha terminado a configuração não volta para elas.
+ */
 function inicio(v: unknown): Config['inicio'] {
   const o = obj(v);
-  const concluidoEm = typeof o.concluidoEm === 'number' && Number.isFinite(o.concluidoEm) && o.concluidoEm > 0 ? o.concluidoEm : null;
-  return { passo: Math.round(num(o.passo, 0, 0, TELAS_INICIO - 1)), concluidoEm };
+  const data = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : null);
+  const concluidoEm = data(o.concluidoEm);
+  const acompanhadoEm = concluidoEm == null ? null : 'acompanhadoEm' in o ? data(o.acompanhadoEm) : concluidoEm;
+  const passo = Math.round(num(o.passo, 0, 0, TELAS_INICIO - 1));
+  // As telas depois da configuração só existem com ela terminada.
+  return { passo: concluidoEm == null ? Math.min(passo, TELAS_CONFIGURACAO - 1) : passo, concluidoEm, acompanhadoEm };
 }
 
 function ritmo(v: unknown): Ritmo {

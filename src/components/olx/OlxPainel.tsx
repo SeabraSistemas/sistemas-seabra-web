@@ -2,19 +2,20 @@
 
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, Check, Download, ExternalLink, FileSpreadsheet, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, Check, Download, ExternalLink, FileSpreadsheet, ListChecks, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { Assistente } from '@/components/olx/Assistente';
 import { ConfiguracaoGuiada } from '@/components/olx/ConfiguracaoGuiada';
+import { InstalarExtensao } from '@/components/olx/InstalarExtensao';
 import { diagnosticar, type Destino } from '@/lib/olx/diagnostico';
-import { campo, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, exemploDaCategoria, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
+import { campo, linkConversa, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, exemploDaCategoria, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { CATEGORIAS, descreverBusca, filtrosVazios, MAX_PAGINAS_RODADA, montarUrlsBusca, nomeAutomatico, porRodada, rotuloEndereco } from '@/lib/olx/busca-url';
 import type { Recado } from '@/lib/olx/recados';
-import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
+import { LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA } from '@/lib/olx/config';
-import { escolherTemplate, renderizar, sorteioFixo } from '@/lib/olx/mensagem';
+import { previaDoLead } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
@@ -60,7 +61,6 @@ const quando = (ms: number | null) =>
 /** "30/11/26 14:05", no relógio de Brasília. */
 const dataHora = (ms: number | null) =>
   ms == null ? '' : new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-const linkConversa = (id: string) => `https://chat.olx.com.br/?list-id=${encodeURIComponent(id)}`;
 const dia = (ms: number | null) => (ms == null ? '—' : new Date(ms).toLocaleDateString('pt-BR'));
 const dinheiro = (n: number | null) => (n == null ? '—' : `R$ ${n.toLocaleString('pt-BR')}`);
 const horas = (de: number, ate: number) => Array.from({ length: ate - de + 1 }, (_, i) => de + i);
@@ -73,8 +73,8 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const [aba, setAba] = useState<Aba>('Resultados');
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  /** O admin abriu a configuração guiada do cliente que está vendo. */
-  const [guiada, setGuiada] = useState(false);
+  /** O passo a passo aberto à mão (pelo botão, pelo admin ou pelo diagnóstico), com a tela em que abriu. */
+  const [guiada, setGuiada] = useState<number | null>(null);
   const api = useCallback((caminho: string) => `/olx/api/${caminho}${alvo ? `?c=${encodeURIComponent(alvo)}` : ''}`, [alvo]);
 
   const carregar = useCallback(async () => {
@@ -126,19 +126,20 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
     return true;
   }
 
-  /** Última tela da configuração guiada: grava, pede a primeira busca e abre os Resultados. */
-  async function concluir(c: Config): Promise<boolean> {
-    if (!(await gravar(c))) return false;
-    setGuiada(false);
-    setAba('Resultados');
-    setAviso(await buscarAgora());
-    return true;
+  /** Fecha o passo a passo. O cliente que sai nas telas da busca, do ensaio ou do envio não volta mais para elas sozinho. */
+  async function sairDoPassoAPasso() {
+    if (!cfg || !dados) return;
+    const i = cfg.inicio;
+    if (!alvo && dados.cliente.papel === 'cliente' && i.concluidoEm != null && i.acompanhadoEm == null && !(await gravar({ ...cfg, inicio: { ...i, acompanhadoEm: Date.now() } }))) {
+      return setErro('Não consegui salvar. Tente de novo.');
+    }
+    voltarAoPainel();
   }
 
-  async function refazer() {
-    if (!cfg || !window.confirm('Refazer a configuração inicial? O robô para até ela terminar.')) return;
-    if (await gravar({ ...cfg, inicio: { passo: 0, concluidoEm: null } })) setGuiada(true);
-    else setErro('Não consegui salvar. Tente de novo.');
+  function voltarAoPainel() {
+    setGuiada(null);
+    setErro(null);
+    setAba('Resultados');
   }
 
   async function mudarLead(id: string, status: 'respondeu' | 'descartado' | 'fila') {
@@ -183,7 +184,9 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const extensaoViva = estado.extensaoVistaEm != null && dados.agora - estado.extensaoVistaEm < 5 * 60_000;
   const extensaoVelha = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO);
   const extensaoParada = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_MINIMA_EXTENSAO);
-  const pendente = cliente.papel === 'cliente' && cfg.inicio.concluidoEm == null;
+  // O cliente cai no passo a passo até terminar a configuração (o robô espera) e as telas da busca, do ensaio e do envio.
+  const pendente = cliente.papel === 'cliente' && (cfg.inicio.concluidoEm == null || cfg.inicio.acompanhadoEm == null);
+  const configurando = cliente.papel === 'cliente' && cfg.inicio.concluidoEm == null;
   // Com o que está gravado (não com o que a pessoa está editando e ainda não salvou).
   const diagnostico = diagnosticar({
     papel: cliente.papel,
@@ -196,11 +199,11 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   });
   const irPara = (d: Destino) => {
     if (d === 'olx') return void window.open('https://www.olx.com.br', '_blank', 'noopener');
-    if (d === 'configuracao') return void (alvo ? setGuiada(true) : null);
+    if (d === 'configuracao') return void setGuiada(cfg.inicio.passo);
     setAba(d);
   };
 
-  if (pendente && (!alvo || guiada)) {
+  if (guiada != null || (pendente && !alvo)) {
     return (
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
         <header className="flex flex-wrap items-end justify-between gap-3">
@@ -208,22 +211,36 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             <h1 className="font-display text-3xl">Prospecção OLX</h1>
             <p className="text-sm text-muted-foreground">{cliente.nome}</p>
           </div>
-          {alvo ? (
-            <Button size="sm" variant="ghost" onClick={() => setGuiada(false)}>
-              <ArrowLeft className="size-4" /> Voltar ao painel
-            </Button>
-          ) : (
-            <form method="post" action="/olx/api/sair">
-              <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
-            </form>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {(alvo || guiada != null || !configurando) && (
+              <Button size="sm" variant="ghost" onClick={sairDoPassoAPasso}>
+                <ArrowLeft className="size-4" /> Ir para o painel
+              </Button>
+            )}
+            {!alvo && (
+              <form method="post" action="/olx/api/sair">
+                <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
+              </form>
+            )}
+          </div>
         </header>
         {!cliente.assinaturaValida && (
           <p className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>A assinatura venceu{cliente.ativoAte ? ` em ${dia(cliente.ativoAte)}` : ''}. Fale comigo para renovar.</span>
           </p>
         )}
-        <ConfiguracaoGuiada inicial={cfg} conectada={cliente.extensaoPareada && extensaoViva} recarregar={carregar} salvar={gravar} concluir={concluir} />
+        {erro && <p className="rounded-md bg-red-500/15 p-2 text-sm text-red-300">{erro}</p>}
+        <ConfiguracaoGuiada
+          inicial={cfg}
+          comecarEm={guiada ?? cfg.inicio.passo}
+          email={cliente.email}
+          conectada={cliente.extensaoPareada && extensaoViva}
+          aoVivo={{ estado, leads: dados.leads, prontos: dados.resumo.porStatus.fila, expediente: dados.expediente, agora: dados.agora, enviadosHoje: hoje }}
+          recarregar={carregar}
+          salvar={gravar}
+          buscarAgora={buscarAgora}
+          sair={voltarAoPainel}
+        />
         <Assistente aba="Configuração inicial" api={api} recados={dados.recados ?? []} atualizar={carregar} />
       </main>
     );
@@ -239,10 +256,10 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
       {alvo && pendente && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
           <span>
-            Configuração inicial na tela {cfg.inicio.passo + 1} de {TELAS_INICIO}. Robô parado até terminar.
+            {configurando ? `Configuração inicial na tela ${cfg.inicio.passo + 1} de ${TELAS_INICIO}. Robô parado até terminar.` : `Passo a passo na tela ${cfg.inicio.passo + 1} de ${TELAS_INICIO}.`}
           </span>
-          <Button size="sm" variant="outline" onClick={() => setGuiada(true)}>
-            Abrir a configuração
+          <Button size="sm" variant="outline" onClick={() => setGuiada(cfg.inicio.passo)}>
+            Abrir o passo a passo
           </Button>
         </div>
       )}
@@ -270,6 +287,9 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             </span>
           )}
           <span className="rounded-full bg-muted px-3 py-1">Hoje: {hoje}/{cfg.ritmo.maxPorDia}</span>
+          <Button size="sm" variant="outline" onClick={() => setGuiada(0)}>
+            <ListChecks className="size-4" /> Passo a passo
+          </Button>
           <Button
             size="sm"
             variant={parado ? 'default' : 'outline'}
@@ -345,7 +365,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
       {aba === 'O que buscar' && <Buscas cfg={cfg} mexer={mexer} />}
       {aba === 'Mensagem e horários' && <MensagemRitmo cfg={cfg} prontos={dados.resumo.porStatus.fila} mexer={mexer} salvarAgora={salvar} />}
       {aba === 'Extensão' && <Extensao dados={dados} viva={extensaoViva} />}
-      {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} api={api} recarregar={carregar} refazer={refazer} />}
+      {aba === 'Minha conta' && <Conta dados={dados} proprio={!alvo} api={api} recarregar={carregar} />}
 
       {sujo && (aba === 'O que buscar' || aba === 'Mensagem e horários') && (
         <div className="sticky bottom-4 flex items-center justify-between rounded-lg border border-border bg-card p-3 shadow-lg">
@@ -486,14 +506,6 @@ function Placar({ dados, buscarAgora }: { dados: Dados; buscarAgora: () => Promi
   );
 }
 
-/** A mensagem que o anúncio pronto vai receber (uma das variações, a mesma a cada atualização da tela). */
-function previaMensagem(l: Lead, cfg: Config, agora: number): string | null {
-  const busca = cfg.buscas.find((b) => b.id === l.buscaId);
-  const sorteio = sorteioFixo(l.id);
-  const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
-  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: (l.cidade.split(',')[0] ?? '').trim(), preco: l.preco, agora }, sorteio) : null;
-}
-
 function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead: (id: string, s: 'respondeu' | 'descartado' | 'fila') => void; buscarAgora: () => Promise<string> }) {
   const { resumo: r, leads, agora } = dados;
   const conta = useMemo(() => {
@@ -598,7 +610,7 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
                   </a>
                   {l.mensagem && <div className="mt-1 text-xs text-muted-foreground">“{l.mensagem}”</div>}
                   {l.status === 'fila' && (() => {
-                    const p = previaMensagem(l, cfg, agora);
+                    const p = previaDoLead(l, cfg, agora);
                     return p ? <div className="mt-1 text-xs text-sky-300/80">Vai receber: “{p}”</div> : <div className="mt-1 text-xs text-amber-300">Sem mensagem configurada</div>;
                   })()}
                 </td>
@@ -921,29 +933,6 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 }
 
 /** O zip para carregar no modo do desenvolvedor: o único caminho até a loja aprovar, depois a alternativa. */
-function InstalacaoManual({ email }: { email: string }) {
-  return (
-    <>
-      <a href={ARQUIVO_EXTENSAO} download className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
-        <Download className="size-4" /> Baixar a extensão (versão {VERSAO_ATUAL_EXTENSAO})
-      </a>
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-        <li className="text-justify hyphens-auto">
-          Abra o arquivo baixado (no Mac, dois cliques no .zip, na pasta Downloads): sai uma pasta <strong>prospeccao-olx</strong>. Mova essa pasta para um lugar que você não vá
-          apagar, como Documentos.
-        </li>
-        <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>, no canto de cima.</li>
-        <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <strong>prospeccao-olx</strong>.</li>
-        <li className="text-justify hyphens-auto">
-          Recarregue esta página no mesmo Chrome: a extensão entra sozinha nesta conta ({email}) e o aviso amarelo some em até 1 minuto. Se não entrar, clique no ícone dela na barra
-          (peça de quebra-cabeça) e entre com o mesmo e-mail e a senha deste painel.
-        </li>
-        <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
-      </ol>
-    </>
-  );
-}
-
 function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   const { estado, cliente } = dados;
   return (
@@ -962,12 +951,12 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Instalação manual, sem a loja</summary>
             <div className="mt-3 space-y-3">
-              <InstalacaoManual email={cliente.email} />
+              <InstalarExtensao email={cliente.email} />
             </div>
           </details>
         </>
       ) : (
-        <InstalacaoManual email={cliente.email} />
+        <InstalarExtensao email={cliente.email} />
       )}
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">No celular Android (Vivaldi)</summary>
@@ -1047,7 +1036,7 @@ function AvisosTelegram({ dados, api, recarregar }: { dados: Dados; api: (c: str
   );
 }
 
-function Conta({ dados, proprio, api, recarregar, refazer }: { dados: Dados; proprio: boolean; api: (c: string) => string; recarregar: () => void; refazer: () => void }) {
+function Conta({ dados, proprio, api, recarregar }: { dados: Dados; proprio: boolean; api: (c: string) => string; recarregar: () => void }) {
   const [atual, setAtual] = useState('');
   const [nova, setNova] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
@@ -1083,13 +1072,6 @@ function Conta({ dados, proprio, api, recarregar, refazer }: { dados: Dados; pro
         </div>
       )}
       {cliente.papel === 'admin' && <p className={texto}>A senha do administrador é a mesma do /adm e se troca por lá.</p>}
-      {cliente.papel === 'cliente' && (
-        <div className="border-t border-border pt-4">
-          <Button variant="outline" onClick={refazer}>
-            <RefreshCw className="size-4" /> Refazer a configuração inicial
-          </Button>
-        </div>
-      )}
     </section>
     </div>
   );

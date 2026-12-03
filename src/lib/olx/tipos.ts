@@ -125,14 +125,17 @@ export interface Config {
     buscarACadaMin: number;
   };
   /**
-   * Configuração guiada do primeiro acesso: a tela em que a pessoa parou (0 a TELAS_INICIO - 1) e quando terminou.
-   * Enquanto não termina, o robô não trabalha (a busca pode estar pela metade).
+   * Configuração guiada do primeiro acesso: a tela em que a pessoa parou (0 a TELAS_INICIO - 1), quando terminou as
+   * telas da configuração (enquanto não termina, o robô não trabalha: a busca pode estar pela metade) e quando
+   * terminou as telas que acompanham a primeira busca, o ensaio e o primeiro envio (até lá o painel volta para elas).
    */
-  inicio: { passo: number; concluidoEm: number | null };
+  inicio: { passo: number; concluidoEm: number | null; acompanhadoEm: number | null };
 }
 
 /** Quantas telas tem a configuração guiada. */
-export const TELAS_INICIO = 7;
+export const TELAS_INICIO = 10;
+/** As primeiras telas montam a busca; o robô só trabalha depois delas. As outras acompanham a busca, o ensaio e o envio. */
+export const TELAS_CONFIGURACAO = 7;
 
 export type StatusLead = 'fila' | 'enviado' | 'respondeu' | 'descartado' | 'ignorado' | 'erro';
 
@@ -230,7 +233,7 @@ export function configPadrao(): Config {
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
     ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
-    inicio: { passo: 0, concluidoEm: null },
+    inicio: { passo: 0, concluidoEm: null, acompanhadoEm: null },
   };
 }
 

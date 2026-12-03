@@ -14,6 +14,9 @@ import { SEM_PRINT } from '@/components/olx/print-da-tela';
 /** Campos do painel do /olx usados nas abas e na configuração guiada. */
 export const numOuNull = (t: string) => (t.trim() === '' ? null : Number(t));
 
+/** A conversa do anúncio no chat da OLX. */
+export const linkConversa = (id: string) => `https://chat.olx.com.br/?list-id=${encodeURIComponent(id)}`;
+
 export const campo = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
 export const area = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm';
 
