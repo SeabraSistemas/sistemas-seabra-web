@@ -9,15 +9,18 @@ import { avisoRecado, avisoRelato } from '@/lib/olx/telegram';
 import { lerRecado, naoLidos, sobreRelato } from '@/lib/olx/recados';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
-import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
+import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA, normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
 import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
-import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
+import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, TELAS_INICIO, type Anuncio, type Lead } from '@/lib/olx/tipos';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
-import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa } from '@/lib/olx/tarefa';
+import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa as tarefaBruta } from '@/lib/olx/tarefa';
+
+/** Nos testes do robô a configuração guiada já terminou; o teste próprio dela usa `tarefaBruta`. */
+const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1 } } : cfg, ...resto);
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
 const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
@@ -153,7 +156,7 @@ test('config: só endereço da OLX, limites aplicados e modo simulado sempre lig
   assert.equal(c.buscas[0].regras.kmMax, 0);
   assert.notEqual(c.buscas[0].id, c.buscas[1].id, 'ids repetidos são separados');
   assert.ok(c.ritmo.horaInicio < c.ritmo.horaFim);
-  assert.equal(c.ritmo.maxPorDia, 60);
+  assert.equal(c.ritmo.maxPorDia, MAX_POR_DIA);
   assert.ok(c.ritmo.intervaloMinSeg <= c.ritmo.intervaloMaxSeg);
 });
 
@@ -897,4 +900,17 @@ test('recados: o admin escreve, o cliente vê o número dos não lidos e ao abri
   assert.ok(a.texto.includes('Tirei a &lt;pausa&gt;') && a.texto.includes('Invest &lt;Cartas&gt;'));
   assert.equal(a.botoes[0][0].url, 'https://www.sistemaseabra.com.br/olx');
   assert.equal(avisoRecado({ nome: 'X' }, 'oi', null, 'http://localhost:3000/olx').botoes.length, 0);
+});
+
+test('configuração guiada: o robô só trabalha depois dela, o progresso volta normalizado e o teto do ritmo vale', () => {
+  const agora = new Date('2026-12-03T10:00:00-03:00').getTime(); // quinta, 10h: dentro do horário
+  const cfg = normalizarConfig({ buscas: [{ id: 'b1', nome: 'B1', url: 'https://www.olx.com.br/estado-sc?q=hilux' }] });
+  assert.deepEqual(cfg.inicio, { passo: 0, concluidoEm: null }, 'config de antes de 03/12 começa a configuração guiada');
+  const t = tarefaBruta(cfg, [], estadoRoboVazio(), agora);
+  assert.ok(t.tipo === 'nada' && t.motivo.startsWith('configuração inicial'));
+  assert.equal(tarefaBruta({ ...cfg, inicio: { passo: 6, concluidoEm: agora } }, [], estadoRoboVazio(), agora).tipo, 'buscar');
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 'ontem' } }).inicio, { passo: TELAS_INICIO - 1, concluidoEm: null });
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio, { passo: 3, concluidoEm: 1764770000000 });
+  const r = normalizarConfig({ ritmo: { maxPorDia: 50, maxPorHora: 12, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
+  assert.deepEqual([r.maxPorDia, r.maxPorHora, r.intervaloMinSeg, r.intervaloMaxSeg], [MAX_POR_DIA, MAX_POR_HORA, INTERVALO_MIN_SEG, INTERVALO_MIN_SEG]);
 });

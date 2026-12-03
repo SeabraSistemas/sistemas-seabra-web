@@ -52,6 +52,7 @@ export async function GET(request: Request) {
           enviadosHoje: estado.envios.filter((e) => e >= inicioDia).length,
           modo: cfg.pausado ? 'pausado' : cfg.modoSimulado ? 'ensaio' : 'real',
           buscas: cfg.buscas.filter((b) => b.ativa).length,
+          inicio: cfg.inicio,
           resumo: resumo(leads),
         };
       }),

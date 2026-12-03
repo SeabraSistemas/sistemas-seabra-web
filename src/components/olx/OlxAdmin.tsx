@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
 import { MAX_TEXTO_RECADO, type Recado } from '@/lib/olx/recados';
 import { ROTULO_TIPO, ROTULOS_CONTEXTO, type TipoRelato } from '@/lib/olx/relatos';
+import { TELAS_INICIO } from '@/lib/olx/tipos';
 
 interface Linha {
   id: string;
@@ -29,6 +30,7 @@ interface Linha {
   enviadosHoje: number;
   modo: 'pausado' | 'ensaio' | 'real';
   buscas: number;
+  inicio: { passo: number; concluidoEm: number | null };
   resumo: Resumo;
 }
 
@@ -449,6 +451,7 @@ export function OlxAdmin() {
                     <span className={cn('rounded-full px-2.5 py-1', viva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>Robô {viva ? 'ligado' : c.extensaoPareada ? 'desligado' : 'não instalado'}</span>
                     <span className={cn('rounded-full px-2.5 py-1', c.telegram ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted text-muted-foreground')}>Telegram {c.telegram ? 'ligado' : 'não'}</span>
                     <span className={cn('rounded-full px-2.5 py-1', c.modo === 'real' ? 'bg-red-500/20 text-red-300' : c.modo === 'ensaio' ? 'bg-sky-500/20 text-sky-300' : 'bg-muted')}>{c.modo === 'real' ? 'enviando' : c.modo}</span>
+                    {c.papel === 'cliente' && c.inicio.concluidoEm == null && <span className="rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-300">Configuração: tela {c.inicio.passo + 1} de {TELAS_INICIO}</span>}
                     {!c.assinaturaValida && <span className="rounded-full bg-red-500/20 px-2.5 py-1 text-red-300">{c.ativo ? 'vencido' : 'bloqueado'}</span>}
                   </div>
                 </div>

@@ -124,7 +124,15 @@ export interface Config {
     /** De quanto em quanto tempo cada busca é relida. */
     buscarACadaMin: number;
   };
+  /**
+   * Configuração guiada do primeiro acesso: a tela em que a pessoa parou (0 a TELAS_INICIO - 1) e quando terminou.
+   * Enquanto não termina, o robô não trabalha (a busca pode estar pela metade).
+   */
+  inicio: { passo: number; concluidoEm: number | null };
 }
+
+/** Quantas telas tem a configuração guiada. */
+export const TELAS_INICIO = 7;
 
 export type StatusLead = 'fila' | 'enviado' | 'respondeu' | 'descartado' | 'ignorado' | 'erro';
 
@@ -222,6 +230,7 @@ export function configPadrao(): Config {
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
     ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
+    inicio: { passo: 0, concluidoEm: null },
   };
 }
 

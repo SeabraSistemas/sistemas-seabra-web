@@ -33,6 +33,7 @@ function paginaN(url: string, n: number): string {
 }
 
 export function proximaTarefa(cfg: Config, leads: Lead[], estado: EstadoRobo, agora: number, sorteio: () => number = Math.random): Tarefa {
+  if (cfg.inicio.concluidoEm == null) return { tipo: 'nada', motivo: 'configuração inicial ainda não terminou no painel', proximaEmSeg: 60 };
   if (cfg.pausado) return { tipo: 'nada', motivo: 'pausado no painel', proximaEmSeg: 60 };
   if (agora < estado.pausadoAte) return { tipo: 'nada', motivo: 'pausa automática depois de bloqueio/verificação da OLX', proximaEmSeg: 300 };
   // Horário de gente: fora dele o robô não busca, não envia e não olha o chat.

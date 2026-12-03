@@ -1,5 +1,5 @@
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
-import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { configPadrao, TELAS_INICIO, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -109,6 +109,17 @@ function busca(v: unknown, i: number): Busca | null {
   };
 }
 
+export const MAX_POR_DIA = 30;
+export const MAX_POR_HORA = 6;
+export const INTERVALO_MIN_SEG = 120;
+
+/** Sem o campo (config de antes de 03/12/2026), a configuração guiada ainda não foi feita. */
+function inicio(v: unknown): Config['inicio'] {
+  const o = obj(v);
+  const concluidoEm = typeof o.concluidoEm === 'number' && Number.isFinite(o.concluidoEm) && o.concluidoEm > 0 ? o.concluidoEm : null;
+  return { passo: Math.round(num(o.passo, 0, 0, TELAS_INICIO - 1)), concluidoEm };
+}
+
 function ritmo(v: unknown): Ritmo {
   const p = configPadrao().ritmo;
   const o = obj(v);
@@ -116,14 +127,15 @@ function ritmo(v: unknown): Ritmo {
   // Horário de gente: a janela do cliente fica sempre dentro de 7h–17h (ver tipos.ts).
   const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1));
   const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM));
-  const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, 30, 7200));
-  const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, 30, 7200));
+  // Teto de 03/12/2026: mais que isso arrisca a conta da OLX do cliente (houve cliente em 50/dia a cada 30 s).
+  const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, INTERVALO_MIN_SEG, 7200));
+  const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, INTERVALO_MIN_SEG, 7200));
   return {
     horaInicio: Math.min(horaInicio, horaFim - 1),
     horaFim,
     diasSemana: [...new Set(dias)].sort(),
-    maxPorDia: Math.round(num(o.maxPorDia, p.maxPorDia, 0, 60)),
-    maxPorHora: Math.round(num(o.maxPorHora, p.maxPorHora, 0, 12)),
+    maxPorDia: Math.round(num(o.maxPorDia, p.maxPorDia, 0, MAX_POR_DIA)),
+    maxPorHora: Math.round(num(o.maxPorHora, p.maxPorHora, 0, MAX_POR_HORA)),
     intervaloMinSeg: Math.min(a, b),
     intervaloMaxSeg: Math.max(a, b),
   };
@@ -156,5 +168,6 @@ export function normalizarConfig(raw: unknown): Config {
       verificarACadaMin: Math.round(num(m.verificarACadaMin, p.monitoramento.verificarACadaMin, 10, 720)),
       buscarACadaMin: Math.round(num(m.buscarACadaMin, p.monitoramento.buscarACadaMin, 15, 1440)),
     },
+    inicio: inicio(o.inicio),
   };
 }
