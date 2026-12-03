@@ -16,7 +16,7 @@ import type { Recado } from '@/lib/olx/recados';
 import { LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA } from '@/lib/olx/config';
 import { previaDoLead } from '@/lib/olx/mensagem';
-import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
+import { HORA_MAX, HORA_MIN, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
 interface Telegram {
@@ -282,7 +282,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
             OLX: {estado.sessao === 'ok' ? 'logado' : estado.sessao === 'verificacao' ? 'pediu verificação' : estado.sessao === 'expirada' ? 'deslogado' : 'não conferido'}
           </span>
           {dados.expediente && !parado && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="O robô só trabalha em horário de gente.">
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="Fora dos dias e horários escolhidos.">
               <Moon className="size-3" /> Descansando: {dados.expediente}
             </span>
           )}
@@ -880,19 +880,15 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 
       <div className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="font-medium">Dias e horários de envio</h2>
-        <p className={texto}>
-          O robô só trabalha em horário de gente: entre {HORA_HUMANA_INICIO}h e {HORA_HUMANA_FIM}h (Brasília), nos dias marcados. Fora disso ele não busca, não envia e não olha o chat; o que aparecer
-          fica para o dia seguinte. Dá para encurtar a janela, mas não passar dela.
-        </p>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Rotulo texto="Começa às">
             <select className={campo} value={r.horaInicio} onChange={(e) => setR({ horaInicio: Number(e.target.value) })}>
-              {horas(HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1).map((h) => <option key={h} value={h}>{h}h</option>)}
+              {horas(HORA_MIN, Math.min(HORA_MAX - 1, r.horaFim - 1)).map((h) => <option key={h} value={h}>{h}h</option>)}
             </select>
           </Rotulo>
           <Rotulo texto="Para às">
             <select className={campo} value={r.horaFim} onChange={(e) => setR({ horaFim: Number(e.target.value) })}>
-              {horas(HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM).map((h) => <option key={h} value={h}>{h}h</option>)}
+              {horas(Math.max(HORA_MIN + 1, r.horaInicio + 1), HORA_MAX).map((h) => <option key={h} value={h}>{h}h</option>)}
             </select>
           </Rotulo>
           <Rotulo texto="Máx. por dia"><Numero valor={r.maxPorDia} onChange={(n) => setR({ maxPorDia: n ?? 0 })} min={0} max={MAX_POR_DIA} /></Rotulo>

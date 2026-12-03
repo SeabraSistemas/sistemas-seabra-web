@@ -95,13 +95,17 @@ test('ritmo: janela, dias, tetos e intervalo', () => {
   assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 10, 0), r, [], 0).ok, true, '07:00 já pode');
   assert.match(podeEnviar(Date.UTC(2026, 10, 27, 20, 0), r, [], 0).motivo!, /horário/, '17:00 já é fora');
   assert.match(podeEnviar(Date.UTC(2026, 10, 29, 18, 0), r, [], 0).motivo!, /dia de trabalho/, 'domingo');
-  // A configuração nunca passa do horário de gente, nem gravada torta nem montada à mão
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 21, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /7h às 17h/, '18:00 com janela 0h–24h');
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 8, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /horário/, '05:00 com janela 0h–24h');
-  assert.deepEqual(janela({ ...r, horaInicio: 3, horaFim: 23 }), { inicio: 7, fim: 17 });
+  // Janela livre dentro do dia (0h–24h); fora do dia ela é cortada, nem gravada torta nem montada à mão
+  assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 21, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).ok, true, '18:00 com janela 0h–24h');
+  assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 5, 30), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).ok, true, '02:30 com janela 0h–24h');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 28, 2, 0), { ...r, horaInicio: 0, horaFim: 23 }, [], 0).motivo!, /0h às 23h/, '23:00 com janela 0h–23h');
+  assert.deepEqual(janela({ ...r, horaInicio: -3, horaFim: 30 }), { inicio: 0, fim: 24 });
   assert.deepEqual(janela({ ...r, horaInicio: 9, horaFim: 12 }), { inicio: 9, fim: 12 }, 'estreitar pode');
+  assert.deepEqual(normalizarConfig({}).ritmo.horaInicio, 7, 'cliente novo começa às 7h');
   const n = normalizarConfig({ ritmo: { horaInicio: 5, horaFim: 22 } }).ritmo;
-  assert.deepEqual([n.horaInicio, n.horaFim], [7, 17], 'gravar 5h–22h vira 7h–17h');
+  assert.deepEqual([n.horaInicio, n.horaFim], [5, 22], 'gravar 5h–22h fica 5h–22h');
+  const t = normalizarConfig({ ritmo: { horaInicio: -2, horaFim: 99 } }).ritmo;
+  assert.deepEqual([t.horaInicio, t.horaFim], [0, 24], 'fora do dia vira 0h–24h');
   assert.equal(foraDoExpediente(AGORA, r), null);
   assert.match(podeEnviar(AGORA, r, [AGORA - 50 * 60_000, AGORA - 40 * 60_000, AGORA - 30 * 60_000, AGORA - 20 * 60_000], 0).motivo!, /hora/);
   const dia = Array.from({ length: 15 }, (_, i) => Date.UTC(2026, 10, 27, 12, i)); // 09:00… do mesmo dia
@@ -236,14 +240,17 @@ test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', ()
     assert.match(t.texto, / em Joinville\./, '{cidade} sem o bairro');
   }
 
-  // fora do horário de gente o robô não faz NADA: nem busca, nem envio, nem olhar o chat
+  // fora do horário escolhido (aqui o padrão, 7h–17h) o robô não faz NADA: nem busca, nem envio, nem olhar o chat
   const enviado = lead({ id: '222222', status: 'enviado', real: true });
   const noite = Date.UTC(2026, 10, 27, 23, 30); // 20:30 de Brasília
   for (const quando of [noite, Date.UTC(2026, 10, 27, 20, 0) /* 17:00 */, Date.UTC(2026, 10, 27, 9, 30) /* 06:30 */]) {
-    const t2 = proximaTarefa({ ...cfg, ritmo: { ...cfg.ritmo, horaInicio: 0, horaFim: 24 } }, [fila, enviado], est, quando);
+    const t2 = proximaTarefa(cfg, [fila, enviado], est, quando);
     assert.equal(t2.tipo, 'nada');
     if (t2.tipo === 'nada') assert.match(t2.motivo, /horário/);
   }
+  // com a janela 0h–24h ele trabalha à noite
+  const t24 = proximaTarefa({ ...cfg, ritmo: { ...cfg.ritmo, horaInicio: 0, horaFim: 24 } }, [fila, enviado], est, noite);
+  assert.ok(!(t24.tipo === 'nada' && /horário/.test(t24.motivo)), '20:30 com janela 0h–24h');
   assert.equal(proximaTarefa(cfg, [fila, enviado], est, Date.UTC(2026, 10, 29, 18, 0)).tipo, 'nada', 'domingo não está nos dias');
 
   // dentro do horário, sem poder enviar ainda (intervalo): cai para a busca vencida

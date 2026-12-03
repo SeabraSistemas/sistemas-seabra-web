@@ -90,14 +90,16 @@ export interface Busca {
 }
 
 /**
- * Horário de gente: o robô nunca trabalha (busca, envia ou olha o chat) antes das 7h nem a partir das 17h
- * de Brasília, seja qual for a configuração do cliente. Dentro disso, cada cliente pode estreitar a janela.
+ * Horário de Brasília. Cliente novo começa em 7h–17h; cada um escolhe a janela que quiser dentro do dia
+ * inteiro (0h–24h).
  */
-export const HORA_HUMANA_INICIO = 7;
-export const HORA_HUMANA_FIM = 17;
+export const HORA_PADRAO_INICIO = 7;
+export const HORA_PADRAO_FIM = 17;
+export const HORA_MIN = 0;
+export const HORA_MAX = 24;
 
 export interface Ritmo {
-  /** Hora local (Brasília) em que o robô começa / para de trabalhar (dentro de 7h–17h). */
+  /** Hora local (Brasília) em que o robô começa / para de trabalhar (dentro de 0h–24h). */
   horaInicio: number;
   horaFim: number;
   /** 0 = domingo … 6 = sábado. */
@@ -231,7 +233,7 @@ export function configPadrao(): Config {
     modoSimulado: true,
     buscas: [],
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
-    ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
+    ritmo: { horaInicio: HORA_PADRAO_INICIO, horaFim: HORA_PADRAO_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
     inicio: { passo: 0, concluidoEm: null, acompanhadoEm: null },
   };

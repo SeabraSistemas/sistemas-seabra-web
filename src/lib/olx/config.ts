@@ -1,6 +1,6 @@
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
 import { MARCAS_CAMINHAO } from '@/lib/olx/catalogo-marcas';
-import { configPadrao, TELAS_CONFIGURACAO, TELAS_INICIO, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { configPadrao, TELAS_CONFIGURACAO, TELAS_INICIO, HORA_MAX, HORA_MIN, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -147,9 +147,9 @@ function ritmo(v: unknown): Ritmo {
   const p = configPadrao().ritmo;
   const o = obj(v);
   const dias = (Array.isArray(o.diasSemana) ? o.diasSemana : p.diasSemana).filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6);
-  // Horário de gente: a janela do cliente fica sempre dentro de 7h–17h (ver tipos.ts).
-  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1));
-  const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM));
+  // A janela do cliente fica sempre dentro do dia (0h–24h, ver tipos.ts).
+  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_MIN, HORA_MAX - 1));
+  const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_MIN + 1, HORA_MAX));
   // Intervalo nunca abaixo de 2 min (houve cliente em 50/dia a cada 30 s antes deste piso).
   const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, INTERVALO_MIN_SEG, 7200));
   const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, INTERVALO_MIN_SEG, 7200));

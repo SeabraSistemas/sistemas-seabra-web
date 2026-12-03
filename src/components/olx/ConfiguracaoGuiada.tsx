@@ -11,8 +11,8 @@ import { RITMOS_PRONTOS } from '@/lib/olx/config';
 import { LOJA_EXTENSAO } from '@/lib/olx/extensao';
 import { previaDoLead, renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import {
-  HORA_HUMANA_FIM,
-  HORA_HUMANA_INICIO,
+  HORA_MAX,
+  HORA_MIN,
   REGRAS_VAZIAS,
   TELAS_CONFIGURACAO,
   TELAS_INICIO,
@@ -463,12 +463,12 @@ export function ConfiguracaoGuiada({
           <div className="grid max-w-xs grid-cols-2 gap-3">
             <Rotulo texto="Começa às">
               <select className={campo} value={r.horaInicio} onChange={(e) => ritmo({ horaInicio: Number(e.target.value) })}>
-                {horas(HORA_HUMANA_INICIO, Math.min(HORA_HUMANA_FIM - 1, r.horaFim - 1)).map((h) => <option key={h} value={h}>{h}h</option>)}
+                {horas(HORA_MIN, Math.min(HORA_MAX - 1, r.horaFim - 1)).map((h) => <option key={h} value={h}>{h}h</option>)}
               </select>
             </Rotulo>
             <Rotulo texto="Para às">
               <select className={campo} value={r.horaFim} onChange={(e) => ritmo({ horaFim: Number(e.target.value) })}>
-                {horas(Math.max(HORA_HUMANA_INICIO + 1, r.horaInicio + 1), HORA_HUMANA_FIM).map((h) => <option key={h} value={h}>{h}h</option>)}
+                {horas(Math.max(HORA_MIN + 1, r.horaInicio + 1), HORA_MAX).map((h) => <option key={h} value={h}>{h}h</option>)}
               </select>
             </Rotulo>
           </div>
