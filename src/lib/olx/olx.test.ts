@@ -18,6 +18,9 @@ import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, TELAS_I
 import { detectarResposta } from '@/lib/olx/resposta';
 import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
 import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa as tarefaBruta } from '@/lib/olx/tarefa';
+import { diagnosticar, problemasDaVigia, resumirDiagnostico, textoDiagnostico, type EntradaDiagnostico } from '@/lib/olx/diagnostico';
+import { compararVigia } from '@/lib/olx/vigia';
+import { VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
 
 /** Nos testes do robô a configuração guiada já terminou; o teste próprio dela usa `tarefaBruta`. */
 const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1 } } : cfg, ...resto);
@@ -913,4 +916,129 @@ test('configuração guiada: o robô só trabalha depois dela, o progresso volta
   assert.deepEqual(normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio, { passo: 3, concluidoEm: 1764770000000 });
   const r = normalizarConfig({ ritmo: { maxPorDia: 50, maxPorHora: 12, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
   assert.deepEqual([r.maxPorDia, r.maxPorHora, r.intervaloMinSeg, r.intervaloMaxSeg], [MAX_POR_DIA, MAX_POR_HORA, INTERVALO_MIN_SEG, INTERVALO_MIN_SEG]);
+});
+
+/** Conta trabalhando direito na sexta 27/11 às 15h: configurada, extensão viva, OLX logada, busca lida há pouco. */
+function contaSaudavel(o: { agora?: number; minSemSinal?: number } = {}): EntradaDiagnostico {
+  const agora = o.agora ?? AGORA;
+  const config = {
+    ...configPadrao(),
+    modoSimulado: false,
+    inicio: { passo: TELAS_INICIO - 1, concluidoEm: agora - 24 * H },
+    buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }],
+  };
+  const estado = {
+    ...estadoRoboVazio(),
+    sessao: 'ok' as const,
+    extensaoVistaEm: agora - (o.minSemSinal ?? 1) * 60_000,
+    extensaoVersao: VERSAO_ATUAL_EXTENSAO,
+    ultimaBuscaEm: { b1: agora - 20 * 60_000 },
+    leituras: { b1: { em: agora - 20 * 60_000, porPagina: [50], lidos: 50, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 } },
+  };
+  return { papel: 'cliente', assinaturaValida: true, extensaoPareada: true, telegram: { disponivel: true, ligado: true }, config, estado, agora };
+}
+
+test('diagnóstico: conta saudável dá tudo certo; cada defeito aparece com o que fazer e para onde ir', () => {
+  const base = contaSaudavel();
+  assert.deepEqual(resumirDiagnostico(diagnosticar(base)), { nivel: 'ok', problemas: [] });
+  assert.equal(textoDiagnostico(diagnosticar(base)), 'Tudo certo');
+  const achar = (e: EntradaDiagnostico, id: string) => diagnosticar(e).find((i) => i.id === id);
+
+  const calada = achar(contaSaudavel({ minSemSinal: 120 }), 'sinal');
+  assert.equal(calada?.nivel, 'erro');
+  assert.match(calada!.titulo, /sem sinal há 2 h/);
+  assert.equal(calada?.ir, 'Extensão');
+  assert.equal(achar(contaSaudavel({ minSemSinal: 4 }), 'sinal')?.nivel, 'ok', 'até 5 min sem sinal é normal');
+
+  const deslogada = achar({ ...base, estado: { ...base.estado, sessao: 'expirada' } }, 'olx');
+  assert.deepEqual([deslogada?.nivel, deslogada?.ir], ['erro', 'olx']);
+  assert.equal(achar({ ...base, estado: { ...base.estado, extensaoVersao: '0.3.2' } }, 'versao')?.nivel, 'erro');
+  const sem = diagnosticar({ ...base, extensaoPareada: false });
+  assert.equal(sem.find((i) => i.id === 'extensao')?.nivel, 'erro');
+  assert.equal(sem.find((i) => i.id === 'sinal'), undefined, 'sem extensão, não fala de sinal');
+  assert.equal(achar({ ...base, config: { ...base.config, modoSimulado: true } }, 'envio')?.nivel, 'aviso');
+  assert.match(achar({ ...base, config: { ...base.config, inicio: { passo: 2, concluidoEm: null } } }, 'configuracao')!.detalhe!, /tela 3 de 7/);
+  assert.equal(achar({ ...base, papel: 'admin', config: { ...base.config, inicio: { passo: 0, concluidoEm: null } } }, 'configuracao'), undefined, 'admin não passa pela configuração');
+  assert.equal(achar({ ...base, estado: { ...base.estado, pausadoAte: AGORA + H } }, 'pausa')?.nivel, 'erro');
+  assert.equal(achar({ ...base, config: { ...base.config, buscas: [] } }, 'buscas')?.nivel, 'erro');
+  assert.equal(achar({ ...base, config: { ...base.config, mensagensPadrao: ['Oi {nome_errado}'] } }, 'mensagem')?.nivel, 'erro');
+  assert.equal(achar({ ...base, telegram: { disponivel: true, ligado: false } }, 'telegram')?.nivel, 'aviso');
+  assert.equal(achar({ ...base, telegram: { disponivel: false, ligado: false } }, 'telegram'), undefined, 'sem bot, nem fala de Telegram');
+  const parada = { ...base, estado: { ...base.estado, ultimaBuscaEm: { b1: AGORA - 4 * H } } };
+  assert.equal(achar(parada, 'buscas')?.nivel, 'aviso', 'busca sem rodar há mais de 3 rodadas no horário');
+  assert.deepEqual(resumirDiagnostico(diagnosticar({ ...base, estado: { ...base.estado, sessao: 'expirada' }, config: { ...base.config, modoSimulado: true } })).problemas, ['OLX deslogada', 'Em ensaio: só mapeia, não envia'], 'erros antes dos avisos');
+});
+
+test('vigia: só avisa o que para o robô, no horário, depois de 30 min calado; avisa uma vez e quando volta', () => {
+  assert.deepEqual(problemasDaVigia(contaSaudavel()), {});
+  assert.deepEqual(problemasDaVigia(contaSaudavel({ minSemSinal: 10 })), {}, 'Chrome reiniciando não vira aviso');
+  assert.deepEqual(Object.keys(problemasDaVigia(contaSaudavel({ minSemSinal: 45 })) ?? {}), ['sinal']);
+  const base = contaSaudavel({ minSemSinal: 45 });
+  assert.equal(problemasDaVigia({ ...base, agora: AGORA + 5 * H, estado: { ...base.estado, extensaoVistaEm: AGORA + 5 * H - 45 * 60_000 } }), null, '20h: fora do horário, nada a dizer');
+  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, pausado: true } }), null, 'pausado pelo cliente');
+  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, inicio: { passo: 1, concluidoEm: null } } }), null, 'ainda na configuração');
+  assert.equal(problemasDaVigia({ ...base, assinaturaValida: false }), null);
+  assert.deepEqual(problemasDaVigia({ ...contaSaudavel(), config: { ...contaSaudavel().config, modoSimulado: true } }), {}, 'ensaio não é parada');
+
+  let r = compararVigia({}, { c1: { sinal: 'Extensão sem sinal há 45 min' }, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: ['Extensão sem sinal há 45 min'], voltou: false }]);
+  r = compararVigia(r.avisados, { c1: { sinal: 'Extensão sem sinal há 50 min' }, c2: {} });
+  assert.deepEqual(r.mudancas, [], 'o mesmo problema não é avisado de novo');
+  r = compararVigia(r.avisados, { c1: null, c2: {} });
+  assert.deepEqual([r.mudancas, Object.keys(r.avisados)], [[], ['c1']], 'fora do horário: guarda o que estava, sem aviso');
+  r = compararVigia(r.avisados, { c1: { sinal: 'x', olx: 'OLX deslogada' }, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: ['OLX deslogada'], voltou: false }]);
+  r = compararVigia(r.avisados, { c1: {}, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: [], voltou: true }]);
+  assert.deepEqual(r.avisados, {});
+});
+
+test('vigia: rodada de 5 em 5 min manda ao admin no Telegram, com o botão do painel do cliente', async () => {
+  process.env.OLX_SESSION_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres!!';
+  delete process.env.OLX_TELEGRAM_TOKEN;
+  const a = await import('@/lib/olx/armazem');
+  const tg = await import('@/lib/olx/telegram');
+  const contas = await import('@/lib/olx/contas');
+  const { vigiar } = await import('@/lib/olx/vigia');
+  const repo = new RepoMemoria();
+  a.usarRepo(repo);
+  tg.esquecerBot();
+  const enviados: Record<string, unknown>[] = [];
+  const fetchOriginal = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const metodo = String(url).split('/').pop() as string;
+    if (metodo === 'sendMessage') enviados.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+    if (metodo === 'getMe') return new Response(JSON.stringify({ ok: true, result: { username: 'seabra_teste_bot', is_bot: true } }));
+    return new Response(JSON.stringify({ ok: true, result: true }));
+  }) as typeof fetch;
+  try {
+    await tg.configurarBot(`123456:${'a'.repeat(35)}`, 'https://www.sistemaseabra.com.br', AGORA);
+    const adm = (await contas.criarCliente({ nome: 'Felipe', email: 'adm@exemplo.com', ativoAte: null, notas: '' }, AGORA)).cliente;
+    await repo.salvarCliente({ ...adm, papel: 'admin' });
+    await repo.definirTelegram(adm.id, '999', 'Felipe');
+    const cli = (await contas.criarCliente({ nome: 'Corretor', email: 'cli@exemplo.com', ativoAte: null, notas: '' }, AGORA)).cliente;
+    await repo.salvarCliente({ ...cli, extTokenHash: 'h' });
+    const saudavel = contaSaudavel({ minSemSinal: 45 });
+    await a.gravarConfig(cli.id, saudavel.config);
+    await a.atualizarEstado(cli.id, () => saudavel.estado);
+
+    await vigiar('https://www.sistemaseabra.com.br', AGORA);
+    assert.equal(enviados.length, 1);
+    assert.equal(enviados[0].chat_id, '999', 'vai para o admin, não para o cliente');
+    assert.match(String(enviados[0].text), /Corretor<\/b>: o robô parou\n• Extensão sem sinal há 45 min/);
+    assert.match(JSON.stringify(enviados[0].reply_markup), /olx\?c=/);
+
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 60_000);
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 6 * 60_000);
+    assert.equal(enviados.length, 1, 'de 5 em 5 min, e o mesmo problema uma vez só');
+
+    await a.atualizarEstado(cli.id, (e) => ({ ...e, extensaoVistaEm: AGORA + 11 * 60_000 }));
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 12 * 60_000);
+    assert.equal(enviados.length, 2);
+    assert.match(String(enviados[1].text), /voltou a trabalhar/);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    tg.esquecerBot();
+    a.usarRepo(null);
+  }
 });

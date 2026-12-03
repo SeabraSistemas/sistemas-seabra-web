@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Bug, Camera, ImagePlus, Lightbulb, Loader2, Mail, MessageCircleQuestion, Mic, MicOff, Send, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bug, Camera, CircleCheck, CircleX, ImagePlus, Lightbulb, Loader2, Mail, MessageCircleQuestion, Mic, MicOff, RefreshCw, Send, Stethoscope, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { resumirDiagnostico, type Destino, type ItemDiagnostico } from '@/lib/olx/diagnostico';
 import { naoLidos, type Recado } from '@/lib/olx/recados';
 import { MAX_TEXTO_RELATO, type TipoRelato } from '@/lib/olx/relatos';
 import { arquivoParaPrint, printDaJanela, recortar, SEM_PRINT, type Area } from '@/components/olx/print-da-tela';
@@ -38,6 +39,75 @@ function Mensagens({ recados, novas }: { recados: Recado[]; novas: ReadonlySet<s
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const ICONE_NIVEL = { ok: CircleCheck, aviso: AlertTriangle, erro: CircleX } as const;
+const COR_NIVEL = { ok: 'text-emerald-400', aviso: 'text-amber-300', erro: 'text-red-400' } as const;
+
+/** O que precisa estar certo para o robô trabalhar: os problemas abertos, com o que fazer, e o resto recolhido. */
+function Diagnostico({ itens, analisando, conferidoEm, analisar, irPara }: { itens: ItemDiagnostico[]; analisando: boolean; conferidoEm: number | null; analisar: () => void; irPara?: (d: Destino) => void }) {
+  const [tudo, setTudo] = useState(false);
+  const { nivel, problemas } = resumirDiagnostico(itens);
+  const ruins = itens.filter((i) => i.nivel !== 'ok').sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === 'erro' ? -1 : 1));
+  const bons = itens.filter((i) => i.nivel === 'ok');
+  const Icone = ICONE_NIVEL[nivel];
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <Stethoscope className="size-4" /> Diagnóstico
+        </h3>
+        <Button type="button" size="sm" variant="ghost" className="h-7" onClick={analisar} disabled={analisando}>
+          <RefreshCw className={cn('size-3.5', analisando && 'animate-spin')} /> Analisar
+        </Button>
+      </div>
+      <div className={cn('flex items-center gap-2 font-medium', COR_NIVEL[nivel])}>
+        <Icone className="size-4" />
+        {nivel === 'ok' ? 'Tudo certo' : `${problemas.length} ${problemas.length === 1 ? 'ponto para olhar' : 'pontos para olhar'}`}
+        {conferidoEm != null && <span className="text-xs font-normal text-muted-foreground">· {new Date(conferidoEm).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}</span>}
+      </div>
+      {ruins.length > 0 && (
+        <ul className="space-y-2">
+          {ruins.map((i) => {
+            const I = ICONE_NIVEL[i.nivel];
+            return (
+              <li key={i.id} className="flex gap-2 rounded-md border border-border p-2.5">
+                <I className={cn('mt-0.5 size-4 shrink-0', COR_NIVEL[i.nivel])} />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-medium">{i.titulo}</div>
+                  {i.detalhe && <div className="break-words text-xs text-muted-foreground">{i.detalhe}</div>}
+                  {i.fazer && <div className="text-justify text-xs hyphens-auto">{i.fazer}</div>}
+                </div>
+                {i.ir && irPara && (
+                  <Button type="button" size="sm" variant="outline" className="h-7 shrink-0" onClick={() => irPara(i.ir as Destino)}>
+                    {i.ir === 'olx' ? 'OLX' : 'Ir'} <ArrowRight className="size-3.5" />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {bons.length > 0 && (
+        <button type="button" className="text-xs text-muted-foreground underline hover:text-foreground" onClick={() => setTudo(!tudo)}>
+          {tudo ? 'Esconder o que está certo' : `Ver o que está certo (${bons.length})`}
+        </button>
+      )}
+      {tudo && (
+        <ul className="space-y-1">
+          {bons.map((i) => (
+            <li key={i.id} className="flex gap-2 text-xs">
+              <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-400" />
+              <span>
+                {i.titulo}
+                {i.detalhe && <span className="text-muted-foreground"> · {i.detalhe}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -114,7 +184,22 @@ const CHAVE_POSICAO = 'olx_assistente_top';
  * Tocar nela já começa o print: escurece a página, a pessoa marca a área (ou leva a tela inteira) e abre a
  * lateral com o print, o texto (digitado ou ditado) e Enviar. Os recados do Felipe aparecem no topo da lateral.
  */
-export function Assistente({ aba, api, recados = [], atualizar }: { aba: string; api: (caminho: string) => string; recados?: Recado[]; atualizar?: () => void }) {
+export function Assistente({
+  aba,
+  api,
+  recados = [],
+  atualizar,
+  diagnostico,
+  irPara,
+}: {
+  aba: string;
+  api: (caminho: string) => string;
+  recados?: Recado[];
+  atualizar?: () => void | Promise<void>;
+  /** Sem ele (admin, configuração guiada), a lateral não mostra o diagnóstico. */
+  diagnostico?: ItemDiagnostico[];
+  irPara?: (d: Destino) => void;
+}) {
   const [fase, setFase] = useState<'fechado' | 'marcando' | 'aberto'>('fechado');
   const [novas, setNovas] = useState<ReadonlySet<string>>(new Set());
   const [tipo, setTipo] = useState<TipoRelato>('bug');
@@ -132,6 +217,20 @@ export function Assistente({ aba, api, recados = [], atualizar }: { aba: string;
   const print = useRef<ReturnType<typeof printDaJanela> | null>(null);
   const arrasto = useRef<{ y: number; topo: number; moveu: boolean } | null>(null);
   const pendentes = naoLidos(recados);
+  const [analisando, setAnalisando] = useState(false);
+  const [conferidoEm, setConferidoEm] = useState<number | null>(null);
+  const comErro = diagnostico != null && resumirDiagnostico(diagnostico).nivel === 'erro';
+
+  /** Lê o painel de novo (o diagnóstico se refaz com o que a extensão contou por último). */
+  async function analisar() {
+    setAnalisando(true);
+    try {
+      await atualizar?.();
+    } finally {
+      setAnalisando(false);
+      setConferidoEm(Date.now());
+    }
+  }
 
   useEffect(() => {
     setPodeDitar(classeDitado() != null);
@@ -145,6 +244,7 @@ export function Assistente({ aba, api, recados = [], atualizar }: { aba: string;
   /** Abre a lateral; os recados novos ficam marcados nela e o número da aba some. */
   async function abrirLateral() {
     setFase('aberto');
+    if (diagnostico) void analisar();
     const ids = recados.filter((r) => r.lidoEm == null).map((r) => r.id);
     setNovas(new Set(ids));
     if (ids.length === 0) return;
@@ -285,6 +385,11 @@ export function Assistente({ aba, api, recados = [], atualizar }: { aba: string;
         >
           <MessageCircleQuestion className="size-5" />
           <span className="[writing-mode:vertical-rl] rotate-180 tracking-wide">Assistente</span>
+          {comErro && pendentes === 0 && (
+            <span title="O diagnóstico achou um problema" className="absolute -left-2 -top-2 flex size-5 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold leading-none text-black">
+              !
+            </span>
+          )}
           {pendentes > 0 && (
             <span className="absolute -left-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold leading-none text-white">
               {pendentes > 9 ? '9+' : pendentes}
@@ -321,6 +426,24 @@ export function Assistente({ aba, api, recados = [], atualizar }: { aba: string;
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {recados.length > 0 && <Mensagens recados={recados} novas={novas} />}
             {recados.length > 0 && <hr className="border-border" />}
+            {diagnostico && (
+              <>
+                <Diagnostico
+                  itens={diagnostico}
+                  analisando={analisando}
+                  conferidoEm={conferidoEm}
+                  analisar={analisar}
+                  irPara={
+                    irPara &&
+                    ((d) => {
+                      irPara(d);
+                      if (d !== 'olx') fechar();
+                    })
+                  }
+                />
+                <hr className="border-border" />
+              </>
+            )}
 
             <div role="radiogroup" aria-label="O que você quer mandar" className="grid grid-cols-2 gap-1 rounded-md border border-border p-1">
               {(['bug', 'melhoria'] as const).map((k) => {

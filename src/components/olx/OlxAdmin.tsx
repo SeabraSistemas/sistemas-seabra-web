@@ -31,6 +31,7 @@ interface Linha {
   modo: 'pausado' | 'ensaio' | 'real';
   buscas: number;
   inicio: { passo: number; concluidoEm: number | null };
+  diagnostico: { nivel: 'ok' | 'aviso' | 'erro'; problemas: string[] };
   resumo: Resumo;
 }
 
@@ -448,6 +449,13 @@ export function OlxAdmin() {
                     <div className="text-xs text-muted-foreground">{c.email} · último acesso {quando(c.ultimoLoginEm)}</div>
                   </div>
                   <div className="flex flex-wrap gap-2 text-xs">
+                    <span
+                      title={c.diagnostico.problemas.join('\n') || 'Tudo certo'}
+                      className={cn('rounded-full px-2.5 py-1 font-medium', c.diagnostico.nivel === 'erro' ? 'bg-red-500/20 text-red-300' : c.diagnostico.nivel === 'aviso' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300')}
+                    >
+                      {c.diagnostico.nivel === 'ok' ? 'Tudo certo' : c.diagnostico.problemas[0]}
+                      {c.diagnostico.problemas.length > 1 && ` +${c.diagnostico.problemas.length - 1}`}
+                    </span>
                     <span className={cn('rounded-full px-2.5 py-1', viva ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>Robô {viva ? 'ligado' : c.extensaoPareada ? 'desligado' : 'não instalado'}</span>
                     <span className={cn('rounded-full px-2.5 py-1', c.telegram ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted text-muted-foreground')}>Telegram {c.telegram ? 'ligado' : 'não'}</span>
                     <span className={cn('rounded-full px-2.5 py-1', c.modo === 'real' ? 'bg-red-500/20 text-red-300' : c.modo === 'ensaio' ? 'bg-sky-500/20 text-sky-300' : 'bg-muted')}>{c.modo === 'real' ? 'enviando' : c.modo}</span>
@@ -463,6 +471,13 @@ export function OlxAdmin() {
                   <div><div className="text-xs text-muted-foreground">Taxa</div>{c.resumo.taxaResposta == null ? '—' : `${Math.round(c.resumo.taxaResposta * 100)}%`}</div>
                   <div><div className="text-xs text-muted-foreground">Na fila</div>{c.resumo.porStatus.fila}</div>
                 </div>
+                {c.diagnostico.problemas.length > 1 && (
+                  <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    {c.diagnostico.problemas.map((t) => (
+                      <li key={t}>· {t}</li>
+                    ))}
+                  </ul>
+                )}
                 {c.ultimoErro && <p className="flex items-start gap-2 text-xs text-amber-300"><AlertTriangle className="mt-0.5 size-3 shrink-0" /> {c.ultimoErro}</p>}
                 <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
                   <Link href={c.papel === 'admin' ? '/olx' : `/olx?c=${encodeURIComponent(c.id)}`} className="rounded-md border border-border px-3 py-1.5">{c.papel === 'admin' ? 'Abrir meu painel' : 'Abrir o painel'}</Link>

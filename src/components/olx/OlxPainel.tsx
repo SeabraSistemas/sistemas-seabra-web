@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Bell, Check, Download, ExternalLink, FileSpreadsheet, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { Assistente } from '@/components/olx/Assistente';
 import { ConfiguracaoGuiada } from '@/components/olx/ConfiguracaoGuiada';
+import { diagnosticar, type Destino } from '@/lib/olx/diagnostico';
 import { campo, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, EXEMPLO, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -183,6 +184,21 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const extensaoVelha = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO);
   const extensaoParada = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_MINIMA_EXTENSAO);
   const pendente = cliente.papel === 'cliente' && cfg.inicio.concluidoEm == null;
+  // Com o que está gravado (não com o que a pessoa está editando e ainda não salvou).
+  const diagnostico = diagnosticar({
+    papel: cliente.papel,
+    assinaturaValida: cliente.assinaturaValida,
+    extensaoPareada: cliente.extensaoPareada,
+    telegram: { disponivel: cliente.telegram.disponivel, ligado: cliente.telegram.ligado },
+    config: dados.config,
+    estado,
+    agora: dados.agora,
+  });
+  const irPara = (d: Destino) => {
+    if (d === 'olx') return void window.open('https://www.olx.com.br', '_blank', 'noopener');
+    if (d === 'configuracao') return void (alvo ? setGuiada(true) : null);
+    setAba(d);
+  };
 
   if (pendente && (!alvo || guiada)) {
     return (
@@ -339,7 +355,7 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           </Button>
         </div>
       )}
-      <Assistente aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} />
+      <Assistente aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} diagnostico={diagnostico} irPara={irPara} />
     </main>
   );
 }

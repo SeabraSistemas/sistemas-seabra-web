@@ -63,6 +63,7 @@ export function lerRelato(v: unknown): { tipo: TipoRelato; texto: string; imagem
 /** Rótulos do contexto, na ordem em que o administrador lê. */
 export const ROTULOS_CONTEXTO: Record<string, string> = {
   aba: 'Aba',
+  diagnostico: 'Diagnóstico',
   modo: 'Modo',
   extensao: 'Extensão',
   extensaoVista: 'Extensão vista em',
