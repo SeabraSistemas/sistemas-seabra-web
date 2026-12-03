@@ -7,7 +7,7 @@
 /** Texto que indica bloqueio/verificação. Devolve a frase ou null. */
 function olxDetectarBloqueio() {
   const t = (document.body?.innerText || '').slice(0, 4000);
-  const m = t.match(/Sorry, you have been blocked|you are unable to access|captcha|verifique que voc[êe] [ée] humano|verifying you are human|checking your browser|confirme que voc[êe] n[ãa]o [ée] um rob[ôo]/i);
+  const m = t.match(/Sorry, you have been blocked|you are unable to access|captcha|verifi(?:que|cando) (?:que|se) voc[êe] [ée] (?:um )?humano|confirme que voc[êe] [ée] humano|verifying you are human|checking your browser|confirme que voc[êe] n[ãa]o [ée] um rob[ôo]/i);
   if (m) return m[0];
   // Só conta verificação que aparece de verdade na tela. O reCAPTCHA invisível (size=invisible) e widgets escondidos
   // ou minúsculos rodam em muita página sem pedir nada a ninguém: contá-los parava o robô à toa (Chrome B, 01/12/2026).
@@ -42,7 +42,14 @@ async function olxLerBusca() {
   const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   window.__olxCancelado = false;
   olxFaixa('Robô OLX: lendo a busca (supervisionado)');
-  for (let i = 0; i < 30 && !document.querySelector('a[data-testid="adcard-link"]') && !olxDetectarBloqueio(); i++) await dorme(500);
+  // A OLX testa layouts diferentes em cada Chrome (03/12/2026: no Chrome do primeiro cliente a lista vinha com
+  // "Enviar mensagem" em cada card e sem o data-testid="adcard-link" de sempre; o robô lia 0). O card conhecido
+  // continua sendo lido como antes; sem ele, o anúncio é achado pelo endereço (termina em -<número>).
+  const ID = /-(\d{6,})(?:[/?#]|$)/;
+  const daOlx = (a) => /(^|\.)olx\.com\.br$/.test(a.hostname) && ID.test(a.pathname + a.search);
+  const padrao = () => [...document.querySelectorAll('a[data-testid="adcard-link"]')];
+  const porEndereco = () => [...document.querySelectorAll('a[href]')].filter(daOlx);
+  for (let i = 0; i < 30 && padrao().length === 0 && porEndereco().length === 0 && !olxDetectarBloqueio(); i++) await dorme(500);
   const bloqueado = olxDetectarBloqueio();
   if (bloqueado) return { bloqueado };
   const deslogado = [...(document.querySelector('header') || document.body).querySelectorAll('a,button')].some((e) => /^entrar$/i.test((e.textContent || '').trim()));
@@ -51,18 +58,43 @@ async function olxLerBusca() {
   // região da sua busca" (visto em 30/11/2026). Só vale o que vem antes dele.
   const marca = [...document.querySelectorAll('h2, h3')].find((e) => /^Expandimos a regi[aã]o/i.test((e.textContent || '').trim()));
   const antes = (a) => !marca || Boolean(marca.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_PRECEDING);
-  const links = [...document.querySelectorAll('a[data-testid="adcard-link"]')].filter(antes);
-  const caixa = (a) => a.closest('section') || a.parentElement.parentElement || a;
+  const idDe = (a) => (a.pathname + a.search).match(ID)?.[1] ?? null;
+  let links = padrao().filter(antes);
+  let caixa = (a) => a.closest('section') || a.parentElement.parentElement || a;
+  let modo = 'padrao';
+  if (links.length === 0) {
+    modo = 'endereco';
+    // Um link por anúncio (o card costuma ter dois: foto e título).
+    const vistos = new Set();
+    links = porEndereco().filter(antes).filter((a) => { const id = idDe(a); if (!id || vistos.has(id)) return false; vistos.add(id); return true; });
+    // O card é o maior pedaço em volta do link que não tem link de outro anúncio.
+    caixa = (a) => {
+      const id = idDe(a);
+      let c = a;
+      for (let p = a.parentElement; p && p !== document.body; p = p.parentElement) {
+        const outro = [...p.querySelectorAll('a[href]')].some((x) => daOlx(x) && idDe(x) !== id);
+        if (outro) break;
+        c = p;
+      }
+      return c;
+    };
+  }
   // A OLX põe "content-visibility: auto" em cada card: longe da tela o card não é desenhado e o innerText vem vazio
   // (visto em 01/12/2026: 16 de 22 cards sem texto numa janela estreita). Mandar desenhar só muda o estilo do card
   // nesta página; o texto lido é o mesmo que aparece ao rolar até ele.
-  for (const a of links) {
-    for (let p = caixa(a), k = 0; p && k < 4; p = p.parentElement, k++) {
+  const caixas = links.map((a) => caixa(a));
+  for (const cx of caixas) {
+    for (let p = cx, k = 0; p && k < 4; p = p.parentElement, k++) {
       if (getComputedStyle(p).contentVisibility === 'auto') p.style.contentVisibility = 'visible';
     }
+    if (modo === 'endereco') for (const q of cx.querySelectorAll('*')) if (getComputedStyle(q).contentVisibility === 'auto') q.style.contentVisibility = 'visible';
   }
-  const cards = links.map((a) => ({ url: a.href, texto: caixa(a).innerText }));
-  return { cards, deslogado, expandiu: Boolean(marca) };
+  const cards = links.map((a, i) => ({ url: a.href, texto: caixas[i].innerText }));
+  // Nada achado: devolve uma descrição curta da página (sem dado de ninguém) para o diagnóstico.
+  const vazia = cards.length === 0
+    ? `0 anúncios | título: ${document.title.slice(0, 80)} | links: ${document.querySelectorAll('a[href]').length} | testids: ${[...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')))].slice(0, 12).join(',')} | texto: ${(document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 160)}`
+    : null;
+  return { cards, deslogado, expandiu: Boolean(marca), modo, vazia };
 }
 
 /** Página do anúncio: é de loja? foi removido? */

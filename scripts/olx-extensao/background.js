@@ -183,7 +183,7 @@ async function tarefaBuscar(t) {
     if (r.expandiu) acabou.add(baseDaBusca(url));
     const res = await enviarResultado({ tipo: 'buscar', buscaId: t.buscaId, cards: r.cards, url });
     total += r.cards.length;
-    await status(`busca "${t.nome}": ${r.cards.length} cards, ${res.novos ?? 0} novos, ${res.aFila ?? 0} na fila`);
+    await status(r.vazia ? `busca "${t.nome}": ${r.vazia}` : `busca "${t.nome}": ${r.cards.length} cards${r.modo === 'endereco' ? ' (layout novo da OLX)' : ''}, ${res.novos ?? 0} novos, ${res.aFila ?? 0} na fila`);
     await dorme(aleat(6000, 15000));
   }
   return total;
