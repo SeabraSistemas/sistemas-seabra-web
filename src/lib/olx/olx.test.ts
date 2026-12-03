@@ -1117,3 +1117,23 @@ test('marcas de moto no endereço e de caminhão no título (conferidos na OLX e
   assert.equal(re.leads[0].status, 'ignorado');
   assert.match(re.leads[0].motivo!, /marcas escolhidas/);
 });
+
+test('janela estreita: cidade e data escondidas pela OLX chegam pelos pedaços de texto do card (Amarok SC, 03/12/2026)', () => {
+  const agora = Date.UTC(2026, 11, 3, 22, 0); // 19h em Brasília
+  const url = 'https://sc.olx.com.br/florianopolis-e-regiao/autos-e-pecas/carros-vans-e-utilitarios/volkswagen-amarok-high-cd-2-0-16v-tdi-4x4-dies-aut-2016-1536803400';
+  // O que a janela de 520 px mostrava (sem cidade nem data): era descartado com "data de publicação não lida".
+  const visivel = parseCard(url, 'Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016\n141.000 km\nAceita trocas\n\nR$ 105.900\n\nR$ 99.900\nChat\nDestaque\nAdicionar aos favoritos', agora);
+  assert.equal(visivel?.publicadoEm, null);
+  // Os pedaços de texto do mesmo card, na ordem da página (extensão 0.3.6).
+  const pedacos = ['Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016', '141.000 km', 'Preto', '2.0 - 2.9', 'Pick-up', 'Aceita trocas', 'R$ 105.900', 'R$ 99.900', 'São José, Barreiros', 'Hoje, 18:10', 'Chat', 'Ir para o', 'slide anterior', 'Ir para o', 'próximo slide', 'Slide', '1', 'Slide', '2', 'Destaque', 'Adicionar aos favoritos'];
+  const a = parseCard(url, pedacos.join('\n'), agora);
+  assert.ok(a);
+  assert.equal(a.titulo, 'Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016');
+  assert.equal(a.preco, 99900);
+  assert.equal(a.km, 141000);
+  assert.equal(a.ano, 2016);
+  assert.equal(a.cidade, 'São José, Barreiros');
+  assert.equal(a.publicadoEm, Date.UTC(2026, 11, 3, 21, 10));
+  const v = aplicarRegras(a, { ...REGRAS_VAZIAS, anoMin: 2016, anoMax: 2024, idadeMaxDias: 7, apenasParticular: true, ignorarPatrocinados: true }, agora, { categoria: 'carros', marcas: ['vw-volkswagen'] });
+  assert.equal(v.ok, true, v.motivo ?? '');
+});

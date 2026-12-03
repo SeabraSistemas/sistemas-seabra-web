@@ -89,7 +89,23 @@ async function olxLerBusca() {
     }
     if (modo === 'endereco') for (const q of cx.querySelectorAll('*')) if (getComputedStyle(q).contentVisibility === 'auto') q.style.contentVisibility = 'visible';
   }
-  const cards = links.map((a, i) => ({ url: a.href, texto: caixas[i].innerText }));
+  // Janela estreita (abaixo de ~1200 px): a OLX esconde a cidade e a data do card (visto em 03/12/2026, a janela do
+  // robô tem 520 px). O texto continua na página, só não aparece; aí ele vem de cada pedaço de texto do card, um por
+  // linha, na ordem da página.
+  const DATA = /(hoje|ontem|\d{1,2}\s+(?:de\s+)?[a-zç]{3}\.?),?\s+\d{1,2}:\d{2}/i;
+  const textoDoCard = (cx) => {
+    const visivel = cx.innerText;
+    if (DATA.test(visivel)) return visivel;
+    const linhas = [];
+    const tw = document.createTreeWalker(cx, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (/^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentElement?.tagName || '')) continue;
+      const t = n.nodeValue.replace(/\s+/g, ' ').trim();
+      if (t) linhas.push(t);
+    }
+    return DATA.test(linhas.join('\n')) ? linhas.join('\n') : visivel;
+  };
+  const cards = links.map((a, i) => ({ url: a.href, texto: textoDoCard(caixas[i]) }));
   // Nada achado: devolve uma descrição curta da página (sem dado de ninguém) para o diagnóstico.
   const vazia = cards.length === 0
     ? `0 anúncios | título: ${document.title.slice(0, 80)} | links: ${document.querySelectorAll('a[href]').length} | testids: ${[...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')))].slice(0, 12).join(',')} | texto: ${(document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 160)}`
