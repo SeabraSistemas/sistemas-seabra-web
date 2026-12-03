@@ -129,8 +129,9 @@ export function ConfiguracaoGuiada({
 
   async function terminar() {
     setOcupado(true);
-    // Conta nova chega aqui em ensaio (o padrão); quem já enviava de verdade antes desta configuração continua enviando.
-    const ok = await concluir({ ...c, pausado: false, inicio: { passo, concluidoEm: Date.now() } });
+    // Conta nova chega aqui em ensaio (o padrão) e sai buscando. Quem já enviava de verdade antes desta configuração
+    // continua como estava: se tinha pausado, segue pausado até retomar no painel (não volta a enviar sozinho).
+    const ok = await concluir({ ...c, pausado: c.modoSimulado ? false : c.pausado, inicio: { passo, concluidoEm: Date.now() } });
     setOcupado(false);
     if (!ok) setErro('Não consegui salvar. Tente de novo.');
   }
@@ -301,12 +302,17 @@ export function ConfiguracaoGuiada({
               <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               {r.maxPorDia} por dia · {r.diasSemana.map((d) => DIAS[d]).join(', ')} · {r.horaInicio}h às {r.horaFim}h
             </li>
+            {!c.modoSimulado && (
+              <li className="flex gap-2 text-amber-300">
+                <CircleCheck className="mt-0.5 size-4 shrink-0" /> Envio de verdade{c.pausado ? ' (pausado: retome no painel)' : ''}
+              </li>
+            )}
             <li className={cn('flex gap-2', conectada ? 'text-emerald-300' : 'text-amber-300')}>
               <CircleCheck className="mt-0.5 size-4 shrink-0" /> {conectada ? 'Extensão conectada' : 'Extensão sem sinal agora'}
             </li>
           </ul>
           <Button size="lg" onClick={terminar} disabled={ocupado}>
-            {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Fazer a primeira busca{c.modoSimulado ? ' (ensaio)' : ''}
+            {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} {c.modoSimulado ? 'Fazer a primeira busca (ensaio)' : 'Concluir'}
           </Button>
         </div>
       )}
