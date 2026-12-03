@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { campo, Etiquetas, exemploDaCategoria, FaixaLivre, Numero, OndeBuscar, OQueBuscar, Rotulo, Variacoes } from '@/components/olx/campos';
 import { CATEGORIAS, descreverBusca, filtrosVazios, nomeAutomatico } from '@/lib/olx/busca-url';
+import { RITMOS_PRONTOS } from '@/lib/olx/config';
 import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO } from '@/lib/olx/extensao';
 import { renderizar, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type Regras } from '@/lib/olx/tipos';
@@ -19,13 +20,6 @@ const OPCOES_CATEGORIA: { k: CategoriaOlx; rotulo: string; Icone: typeof Car }[]
   { k: 'caminhoes', rotulo: 'Caminhões', Icone: Truck },
   { k: 'imoveis', rotulo: 'Imóveis', Icone: Home },
   { k: 'todas', rotulo: 'Outro produto', Icone: Package },
-];
-
-/** Os três ritmos da configuração guiada; o resto (intervalo entre envios) fica no padrão e muda no painel. */
-const RITMOS = [
-  { dia: 10, hora: 3, rotulo: 'Devagar' },
-  { dia: 15, hora: 4, rotulo: 'Normal' },
-  { dia: 20, hora: 5, rotulo: 'Mais' },
 ];
 
 /** As buscas que a configuração guiada mexe: a primeira busca montada e ligada de cada categoria, na ordem dos cartões. */
@@ -166,7 +160,7 @@ export function ConfiguracaoGuiada({
     }
     if (passo === 3 && !c.mensagensPadrao.some((t) => t.trim())) return 'Escreva a mensagem.';
     if (passo === 3 && c.mensagensPadrao.some((t) => variaveisDesconhecidas(t).length > 0)) return 'A mensagem tem uma variável que não existe.';
-    if (passo === 4 && !RITMOS.some((x) => x.dia === r.maxPorDia)) return 'Escolha quantas mensagens por dia.';
+    if (passo === 4 && !RITMOS_PRONTOS.some((x) => x.maxPorDia === r.maxPorDia)) return 'Escolha quantas mensagens por dia.';
     if (passo === 4 && r.diasSemana.length === 0) return 'Marque pelo menos um dia.';
     if (passo === 5 && !conectada) return 'A extensão ainda não entrou nesta conta.';
     return null;
@@ -306,15 +300,15 @@ export function ConfiguracaoGuiada({
       {passo === 4 && (
         <div className="space-y-5">
           <div className="grid grid-cols-3 gap-2">
-            {RITMOS.map((x) => (
+            {RITMOS_PRONTOS.map(({ rotulo, ...x }) => (
               <button
-                key={x.dia}
+                key={x.maxPorDia}
                 type="button"
-                onClick={() => ritmo({ maxPorDia: x.dia, maxPorHora: x.hora })}
-                className={cn('rounded-lg border p-3 text-center transition-colors', r.maxPorDia === x.dia ? 'border-foreground bg-foreground text-background' : 'border-border hover:border-foreground/60')}
+                onClick={() => ritmo(x)}
+                className={cn('rounded-lg border p-3 text-center transition-colors', r.maxPorDia === x.maxPorDia ? 'border-foreground bg-foreground text-background' : 'border-border hover:border-foreground/60')}
               >
-                <div className="text-2xl font-medium">{x.dia}</div>
-                <div className="text-sm">{x.rotulo}</div>
+                <div className="text-2xl font-medium">{x.maxPorDia}</div>
+                <div className="text-sm">{rotulo}</div>
               </button>
             ))}
           </div>

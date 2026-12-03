@@ -9,7 +9,7 @@ import { avisoRecado, avisoRelato } from '@/lib/olx/telegram';
 import { lerRecado, naoLidos, sobreRelato } from '@/lib/olx/recados';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
-import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA, normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
+import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA, normalizarConfig, RITMOS_PRONTOS, urlDeBuscaValida } from '@/lib/olx/config';
 import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
 import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
@@ -89,7 +89,7 @@ test('mensagem: variáveis, opções sorteadas e variáveis erradas', () => {
 });
 
 test('ritmo: janela, dias, tetos e intervalo', () => {
-  const r = configPadrao().ritmo; // 7h–17h, seg–sáb, 15/dia, 4/hora
+  const r = { ...configPadrao().ritmo, maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 }; // 7h–17h, seg–sáb
   assert.deepEqual(podeEnviar(AGORA, r, [], 0), { ok: true, motivo: null });
   assert.match(podeEnviar(Date.UTC(2026, 10, 27, 9, 59), r, [], 0).motivo!, /horário/, '06:59 de Brasília');
   assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 10, 0), r, [], 0).ok, true, '07:00 já pode');
@@ -915,8 +915,17 @@ test('configuração guiada: o robô só trabalha depois dela, o progresso volta
   assert.equal(tarefaBruta({ ...cfg, inicio: { passo: 6, concluidoEm: agora } }, [], estadoRoboVazio(), agora).tipo, 'buscar');
   assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 'ontem' } }).inicio, { passo: TELAS_INICIO - 1, concluidoEm: null });
   assert.deepEqual(normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio, { passo: 3, concluidoEm: 1764770000000 });
-  const r = normalizarConfig({ ritmo: { maxPorDia: 50, maxPorHora: 12, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
+  const r = normalizarConfig({ ritmo: { maxPorDia: 500, maxPorHora: 60, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
   assert.deepEqual([r.maxPorDia, r.maxPorHora, r.intervaloMinSeg, r.intervaloMaxSeg], [MAX_POR_DIA, MAX_POR_HORA, INTERVALO_MIN_SEG, INTERVALO_MIN_SEG]);
+  // Os três ritmos da tela (50, 100, 200): dentro dos tetos e alcançáveis no dia de 7h às 17h pelo intervalo médio
+  assert.deepEqual(RITMOS_PRONTOS.map((x) => x.maxPorDia), [50, 100, 200]);
+  for (const x of RITMOS_PRONTOS) {
+    assert.deepEqual(normalizarConfig({ ritmo: x }).ritmo.maxPorDia, x.maxPorDia, x.rotulo);
+    const media = (x.intervaloMinSeg + x.intervaloMaxSeg) / 2;
+    assert.ok((10 * 3600) / media >= x.maxPorDia, `${x.rotulo}: o intervalo deixa chegar a ${x.maxPorDia}`);
+    assert.ok(3600 / media <= x.maxPorHora + 8, `${x.rotulo}: teto da hora perto do ritmo`);
+  }
+  assert.ok(RITMOS_PRONTOS.some((x) => x.maxPorDia === configPadrao().ritmo.maxPorDia), 'conta nova já vem num dos três');
 });
 
 /** Conta trabalhando direito na sexta 27/11 às 15h: configurada, extensão viva, OLX logada, busca lida há pouco. */

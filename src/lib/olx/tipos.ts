@@ -228,7 +228,7 @@ export function configPadrao(): Config {
     modoSimulado: true,
     buscas: [],
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
-    ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
+    ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
     inicio: { passo: 0, concluidoEm: null },
   };

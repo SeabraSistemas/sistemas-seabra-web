@@ -114,9 +114,20 @@ function busca(v: unknown, i: number): Busca | null {
   };
 }
 
-export const MAX_POR_DIA = 30;
-export const MAX_POR_HORA = 6;
+/** Tetos do ritmo (03/12/2026, a pedido do Felipe: até 200 por dia). O intervalo mínimo de 2 min continua. */
+export const MAX_POR_DIA = 200;
+export const MAX_POR_HORA = 25;
 export const INTERVALO_MIN_SEG = 120;
+
+/**
+ * Os três ritmos da configuração guiada. Cada um cabe no dia de 7h às 17h (10 h): a média do intervalo sorteado deixa
+ * chegar ao teto do dia, e o teto da hora fica acima do que o intervalo permite (só segura rajada).
+ */
+export const RITMOS_PRONTOS = [
+  { rotulo: 'Devagar', maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
+  { rotulo: 'Normal', maxPorDia: 100, maxPorHora: 14, intervaloMinSeg: 150, intervaloMaxSeg: 390 },
+  { rotulo: 'Rápido', maxPorDia: 200, maxPorHora: 25, intervaloMinSeg: INTERVALO_MIN_SEG, intervaloMaxSeg: 160 },
+] as const;
 
 /** Sem o campo (config de antes de 03/12/2026), a configuração guiada ainda não foi feita. */
 function inicio(v: unknown): Config['inicio'] {
@@ -132,7 +143,7 @@ function ritmo(v: unknown): Ritmo {
   // Horário de gente: a janela do cliente fica sempre dentro de 7h–17h (ver tipos.ts).
   const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1));
   const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM));
-  // Teto de 03/12/2026: mais que isso arrisca a conta da OLX do cliente (houve cliente em 50/dia a cada 30 s).
+  // Intervalo nunca abaixo de 2 min (houve cliente em 50/dia a cada 30 s antes deste piso).
   const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, INTERVALO_MIN_SEG, 7200));
   const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, INTERVALO_MIN_SEG, 7200));
   return {
