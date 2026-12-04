@@ -17,7 +17,7 @@ export function SubAbas({ links, rotulo }: { links: NavLink[]; rotulo: string })
     <nav aria-label={rotulo} className="max-w-full self-start overflow-x-auto">
       <div className="inline-flex gap-1 rounded-pill bg-paper-2 p-1">
         {links.map((link) => {
-          const ativo = pathname === link.href || pathname.startsWith(`${link.href}/`);
+          const ativo = pathname === link.href || (!link.exato && pathname.startsWith(`${link.href}/`));
           return (
             <Link
               key={link.href}
