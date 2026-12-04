@@ -234,7 +234,9 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           inicial={cfg}
           comecarEm={guiada ?? cfg.inicio.passo}
           email={cliente.email}
-          conectada={cliente.extensaoPareada && extensaoViva}
+          conectada={cliente.extensaoPareada && extensaoViva && !extensaoParada}
+          antiga={extensaoVelha ? estado.extensaoVersao : null}
+          antigaLigada={cliente.extensaoPareada && extensaoViva && extensaoParada}
           aoVivo={{ estado, leads: dados.leads, prontos: dados.resumo.porStatus.fila, expediente: dados.expediente, agora: dados.agora, enviadosHoje: hoje }}
           recarregar={carregar}
           salvar={gravar}
@@ -931,6 +933,7 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 /** O zip para carregar no modo do desenvolvedor: o único caminho até a loja aprovar, depois a alternativa. */
 function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   const { estado, cliente } = dados;
+  const antiga = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO) ? estado.extensaoVersao : null;
   return (
     <section className="max-w-3xl space-y-4 rounded-lg border border-border p-4">
       <h2 className="font-medium">Extensão do Chrome</h2>
@@ -947,12 +950,12 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Instalação manual, sem a loja</summary>
             <div className="mt-3 space-y-3">
-              <InstalarExtensao email={cliente.email} />
+              <InstalarExtensao email={cliente.email} antiga={antiga} />
             </div>
           </details>
         </>
       ) : (
-        <InstalarExtensao email={cliente.email} />
+        <InstalarExtensao email={cliente.email} antiga={antiga} />
       )}
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">No celular Android (Vivaldi)</summary>

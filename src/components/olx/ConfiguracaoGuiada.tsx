@@ -110,6 +110,8 @@ export function ConfiguracaoGuiada({
   comecarEm,
   email,
   conectada,
+  antiga,
+  antigaLigada,
   aoVivo,
   recarregar,
   salvar,
@@ -120,8 +122,12 @@ export function ConfiguracaoGuiada({
   /** A tela que abre: onde a pessoa parou, ou a primeira quando ela pede o passo a passo no painel. */
   comecarEm: number;
   email: string;
-  /** A extensão entrou nesta conta e deu sinal há pouco. */
+  /** A extensão entrou nesta conta, deu sinal há pouco e é de uma versão que trabalha. */
   conectada: boolean;
+  /** A última versão que a conta viu, quando é anterior à atual (a instalação começa removendo ela). */
+  antiga: string | null;
+  /** Essa versão antiga ainda está dando sinal, sem receber tarefa. */
+  antigaLigada: boolean;
   aoVivo: AoVivo;
   recarregar: () => void;
   salvar: (c: Config) => Promise<boolean>;
@@ -226,7 +232,7 @@ export function ConfiguracaoGuiada({
     if (passo === 3 && c.mensagensPadrao.some((t) => variaveisDesconhecidas(t).length > 0)) return 'A mensagem tem uma variável que não existe.';
     if (passo === 4 && !RITMOS_PRONTOS.some((x) => x.maxPorDia === r.maxPorDia)) return 'Escolha quantas mensagens por dia.';
     if (passo === 4 && r.diasSemana.length === 0) return 'Marque pelo menos um dia.';
-    if (passo === 5 && !conectada) return 'A extensão ainda não entrou nesta conta.';
+    if (passo === 5 && !conectada) return antigaLigada ? `Remova a versão antiga (${antiga}) e instale a nova.` : 'A extensão ainda não entrou nesta conta.';
     return null;
   }
 
@@ -493,11 +499,16 @@ export function ConfiguracaoGuiada({
               </li>
             </ol>
           ) : (
-            <InstalarExtensao email={email} />
+            <InstalarExtensao email={email} antiga={antiga} />
           )}
-          <div className={cn('flex items-center gap-2 rounded-md border p-3', conectada ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-border text-muted-foreground')}>
-            {conectada ? <CircleCheck className="size-4" /> : <Loader2 className="size-4 animate-spin" />}
-            {conectada ? 'Extensão conectada' : 'Esperando a extensão…'}
+          <div
+            className={cn(
+              'flex items-center gap-2 rounded-md border p-3',
+              conectada ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : antigaLigada ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' : 'border-border text-muted-foreground',
+            )}
+          >
+            {conectada ? <CircleCheck className="size-4" /> : antigaLigada ? <AlertTriangle className="size-4" /> : <Loader2 className="size-4 animate-spin" />}
+            {conectada ? 'Extensão conectada' : antigaLigada ? `A versão antiga (${antiga}) ainda está ligada` : 'Esperando a extensão…'}
           </div>
         </div>
       )}
