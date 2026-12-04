@@ -6,7 +6,7 @@
 import { VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente } from '@/lib/olx/ritmo';
-import { TELAS_INICIO, type Config, type EstadoRobo } from '@/lib/olx/tipos';
+import { FALHAS_ENVIO_SEGUIDAS, TELAS_INICIO, type Config, type EstadoRobo } from '@/lib/olx/tipos';
 
 export type Nivel = 'ok' | 'aviso' | 'erro';
 /** Onde o painel leva para resolver: uma aba, a configuração guiada ou a própria OLX. */
@@ -133,6 +133,7 @@ export function diagnosticar(e: EntradaDiagnostico): ItemDiagnostico[] {
   const hoje = s.envios.filter((x) => x >= inicioDoDia(agora)).length;
   if (c.modoSimulado) r.push(item('envio', 'aviso', 'Em ensaio: só mapeia, não envia', null, 'Confira o que ele achou e ligue o envio em Mensagem e horários.', 'Mensagem e horários'));
   else if (c.ritmo.maxPorDia <= 0) r.push(item('envio', 'erro', 'Limite de envios por dia em zero', null, 'Ajuste em Mensagem e horários.', 'Mensagem e horários'));
+  else if ((s.falhasEnvio?.seguidas ?? 0) >= FALHAS_ENVIO_SEGUIDAS) r.push(item('envio', 'erro', `Os últimos ${s.falhasEnvio?.seguidas} envios falharam`, s.falhasEnvio?.motivo.slice(0, 300) ?? null, 'O robô tenta de novo de hora em hora. Me mande um relato com o print.'));
   else r.push(item('envio', 'ok', 'Enviando de verdade', `hoje ${hoje} de ${c.ritmo.maxPorDia}${hoje >= c.ritmo.maxPorDia ? ' (limite do dia atingido)' : ''}`));
 
   if (s.ultimoErro && !(s.pausadoAte > agora)) r.push(item('erro', 'aviso', 'Último erro do robô', s.ultimoErro.slice(0, 300), 'Se continuar, me mande um relato com o print.'));
@@ -171,7 +172,7 @@ export function problemasDaVigia(e: EntradaDiagnostico): Record<string, string> 
   for (const i of diagnosticar(e)) {
     if (i.nivel !== 'erro') continue;
     if (i.id === 'sinal' && s.extensaoVistaEm != null && agora - s.extensaoVistaEm < VIGIA_SEM_SINAL_MIN * MIN) continue;
-    if (['extensao', 'versao', 'sinal', 'olx', 'pausa'].includes(i.id)) fora[i.id] = i.titulo;
+    if (['extensao', 'versao', 'sinal', 'olx', 'pausa'].includes(i.id) || (i.id === 'envio' && (s.falhasEnvio?.seguidas ?? 0) >= FALHAS_ENVIO_SEGUIDAS)) fora[i.id] = i.titulo;
   }
   return fora;
 }

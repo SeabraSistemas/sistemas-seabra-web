@@ -1,4 +1,4 @@
-import { atualizarEstado, atualizarLeads, lerConfig } from '@/lib/olx/armazem';
+import { atualizarEstado, atualizarLeads, lerConfig, lerEstadoRobo } from '@/lib/olx/armazem';
 import { cidadesDaPagina } from '@/lib/olx/busca-url';
 import { aplicarRegras, cidadeConfere } from '@/lib/olx/filtro';
 import { expirarSemResposta } from '@/lib/olx/funil';
@@ -7,7 +7,7 @@ import { marcarPresenca } from '@/lib/olx/pausa';
 import { detectarResposta } from '@/lib/olx/resposta';
 import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import type { LeadAviso } from '@/lib/olx/telegram';
-import type { Lead, LeituraBusca } from '@/lib/olx/tipos';
+import { FALHAS_ENVIO_SEGUIDAS, type Lead, type LeituraBusca } from '@/lib/olx/tipos';
 
 /** Aplica no funil e no estado de UM cliente o que a extensão dele trouxe de volta de uma tarefa. */
 
@@ -55,7 +55,7 @@ export function somarLeitura(antes: LeituraBusca | undefined, pagina: Omit<Leitu
  * 0.2.2+): com ele, card de outra cidade que a OLX pôs para completar a página nem entra — fica livre para
  * entrar pela página do lugar dele. Sem ele (extensão antiga), vale o filtro de cidades da busca inteira.
  */
-export async function aplicarBusca(clienteId: string, buscaId: string, cards: { url: string; texto: string }[], agora = Date.now(), pagina: string | null = null) {
+export async function aplicarBusca(clienteId: string, buscaId: string, cards: { url: string; texto: string; titulo?: string }[], agora = Date.now(), pagina: string | null = null) {
   const cfg = await lerConfig(clienteId);
   const busca = cfg.buscas.find((b) => b.id === buscaId);
   if (!busca) return { novos: 0, aFila: 0 };
@@ -64,7 +64,7 @@ export async function aplicarBusca(clienteId: string, buscaId: string, cards: { 
   const todos = cards.slice(0, 200);
   const sugestoes = todos.filter((c) => ehSugestaoDaOlx(String(c.url))).length;
   const lidos = todos.filter((c) => !ehSugestaoDaOlx(String(c.url)));
-  const lidosComCard = lidos.map((c) => ({ c, a: parseCard(String(c.url), String(c.texto).slice(0, 2000), agora) }));
+  const lidosComCard = lidos.map((c) => ({ c, a: parseCard(String(c.url), String(c.texto).slice(0, 2000), agora, typeof c.titulo === 'string' ? c.titulo : null) }));
   const anuncios = lidosComCard.map((x) => x.a).filter((a) => a !== null);
   const amostrasIlegiveis = lidosComCard.filter((x) => x.a === null).slice(0, 3).map((x) => amostraDeCard(String(x.c.url), String(x.c.texto)));
   const doLugar = cidadesDaPagina(busca.montada, pagina);
@@ -122,10 +122,23 @@ export interface ResultadoEnvio {
   motivo?: string;
   /** Não adianta tentar de novo (anúncio removido, vendedor profissional). */
   definitivo?: boolean;
+  /** A conversa já tinha mensagem do cliente: a extensão não escreveu de novo (0.3.7+). */
+  jaHavia?: boolean;
+  /** Apertou enviar e a caixa esvaziou, mas a mensagem não foi vista no chat: conta como enviada, com a ressalva. */
+  naoConfirmado?: boolean;
 }
 
 export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora = Date.now(), sorteio: () => number = Math.random) {
-  const cfg = await lerConfig(clienteId);
+  const [cfg, antes] = await Promise.all([lerConfig(clienteId), lerEstadoRobo(clienteId)]);
+  // Falha que não é do anúncio (caixa ou botão não achados, página que não respondeu). Removido, loja e conversa que
+  // já existia são respostas certas do robô e não contam.
+  const falhou = !r.ok && !r.definitivo && !r.jaHavia;
+  const seguidas = falhou ? (antes.falhasEnvio?.seguidas ?? 0) + 1 : 0;
+  // Da terceira falha seguida em diante o defeito é da página ou da extensão: o anúncio não gasta tentativa e fica na fila.
+  const sistemico = seguidas >= FALHAS_ENVIO_SEGUIDAS;
+  // A conversa já tinha mensagem do cliente. Se o robô já tentou este anúncio, foi ele quem mandou e não viu sair:
+  // conta como enviado e passa a ser conferido. Se nunca tentou, o cliente falou por conta própria: sai da fila.
+  let jaTinhaSaido = false;
   await atualizarLeads(
     clienteId,
     (leads) => ({
@@ -134,7 +147,13 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
         // trocadas naquele minuto): senão ele voltaria para a fila numa releitura e o vendedor receberia duas vezes.
         const saiu = r.ok && !r.simulado && l.status === 'ignorado';
         if (l.id !== r.leadId || (l.status !== 'fila' && !saiu)) return l;
-        if (r.ok) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: r.texto ?? null, real: !r.simulado, tentativas: l.tentativas + 1, motivo: r.simulado ? 'ensaio: não apertei enviar' : null };
+        if (r.ok) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: r.texto ?? null, real: !r.simulado, tentativas: l.tentativas + 1, motivo: r.simulado ? 'ensaio: não apertei enviar' : r.naoConfirmado ? (r.motivo || 'enviei, mas não vi a mensagem aparecer no chat') : null };
+        if (r.jaHavia) {
+          jaTinhaSaido = l.tentativas > 0;
+          if (jaTinhaSaido) return { ...l, status: 'enviado' as const, enviadoEm: agora, mensagem: null, real: true, motivo: 'a mensagem de uma tentativa anterior já estava no chat' };
+          return { ...l, status: 'descartado' as const, motivo: 'você já tinha conversa com este anúncio; não escrevi de novo' };
+        }
+        if (sistemico && !r.definitivo) return { ...l, motivo: r.motivo ?? 'falha ao enviar' };
         const falhas = l.tentativas + 1;
         const status = r.definitivo ? ('descartado' as const) : falhas >= 2 ? ('erro' as const) : ('fila' as const);
         return { ...l, status, motivo: r.motivo ?? 'falha ao enviar', tentativas: falhas };
@@ -143,12 +162,15 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
     }),
     agora,
   );
+  const saiuAgora = (r.ok && !r.simulado) || jaTinhaSaido;
   // O intervalo até o próximo envio conta também depois de um ensaio, para o ritmo ser o mesmo do envio de verdade.
-  const proximo = r.ok ? agora + sortearIntervaloMs(cfg.ritmo, sorteio) : agora + 2 * 60_000;
+  // Depois de uma falha, 2 minutos; com falhas seguidas, uma hora (o defeito não se resolve sozinho em minutos).
+  const proximo = r.ok ? agora + sortearIntervaloMs(cfg.ritmo, sorteio) : agora + (sistemico ? 60 : 2) * 60_000;
   await atualizarEstado(clienteId, (e) => ({
     ...e,
-    envios: r.ok && !r.simulado ? podarEnvios([...e.envios, agora], agora) : e.envios,
+    envios: saiuAgora ? podarEnvios([...e.envios, agora], agora) : e.envios,
     proximoEnvioApos: proximo,
+    falhasEnvio: falhou ? { seguidas, motivo: (r.motivo ?? 'falha ao enviar').slice(0, 300), em: agora } : r.definitivo ? (e.falhasEnvio ?? null) : null,
     ultimaExecucao: agora,
     ultimaAcao: 'enviar',
     extensaoVistaEm: agora,
@@ -157,9 +179,10 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
 }
 
 /** Texto de cada conversa lida → quem respondeu. Devolve os anúncios para o aviso ao corretor (extensão e Telegram). */
-export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string }[], agora = Date.now()): Promise<{ respondeu: LeadAviso[]; expirados: number }> {
+export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string; nome?: string }[], agora = Date.now()): Promise<{ respondeu: LeadAviso[]; expirados: number }> {
   const cfg = await lerConfig(clienteId);
   const porId = new Map(itens.map((i) => [i.leadId, String(i.texto).slice(0, 20_000)]));
+  const nomes = new Map(itens.map((i) => [i.leadId, typeof i.nome === 'string' ? i.nome.slice(0, 60) : '']));
   let respondeu: LeadAviso[] = [];
   const expirados = await atualizarLeads(
     clienteId,
@@ -167,7 +190,7 @@ export async function aplicarMonitor(clienteId: string, itens: { leadId: string;
       respondeu = []; // a função pode rodar de novo se houver conflito na gravação
       const depois = leads.map((l) => {
         if (l.status !== 'enviado' || !l.real || !porId.has(l.id)) return l;
-        const resp = detectarResposta(porId.get(l.id) as string, l.mensagem, l.titulo);
+        const resp = detectarResposta(porId.get(l.id) as string, l.mensagem, l.titulo, nomes.get(l.id));
         if (resp) respondeu.push({ leadId: l.id, titulo: l.titulo, url: l.url, preco: l.preco, cidade: l.cidade });
         return { ...l, ultimaVerificacaoEm: agora, ...(resp ? { status: 'respondeu' as const, respondeuEm: agora, motivo: null } : {}) };
       });
@@ -183,6 +206,11 @@ export async function aplicarMonitor(clienteId: string, itens: { leadId: string;
 /** OLX bloqueou ou pediu verificação: para por 6 h e deixa o aviso no painel. Nunca tenta contornar. */
 export async function aplicarAlerta(clienteId: string, motivo: string, agora = Date.now()) {
   await atualizarEstado(clienteId, (e) => ({ ...e, pausadoAte: agora + 6 * 3_600_000, ultimoErro: `${motivo} — pausei por 6 horas. Confira no navegador antes de retomar.`, sessao: /verifica|captcha/i.test(motivo) ? 'verificacao' : e.sessao, ultimaExecucao: agora, extensaoVistaEm: agora }));
+}
+
+/** Erro que a extensão teve ao cumprir uma tarefa (página que não carregou, leitura que falhou): fica à vista no diagnóstico. */
+export async function aplicarErro(clienteId: string, motivo: string, agora = Date.now()) {
+  await atualizarEstado(clienteId, (e) => ({ ...e, ultimoErro: motivo.slice(0, 500), ultimaExecucao: agora, extensaoVistaEm: agora }));
 }
 
 /** Logado ou não na OLX. `caiu` = acabou de sair (para avisar uma vez só, e não a cada rodada). */

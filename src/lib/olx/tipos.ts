@@ -186,7 +186,12 @@ export interface EstadoRobo {
   extensaoVersao: string | null;
   /** Placar da última rodada de cada busca (por id): o painel mostra ao cliente o quanto o robô leu. */
   leituras: Record<string, LeituraBusca>;
+  /** Envios que falharam em seguida (zera quando um sai). Com 3 ou mais, o robô espera uma hora entre as tentativas. */
+  falhasEnvio?: { seguidas: number; motivo: string; em: number } | null;
 }
+
+/** Com tantas falhas de envio seguidas o defeito é da página ou da extensão, não do anúncio: o robô desacelera e avisa. */
+export const FALHAS_ENVIO_SEGUIDAS = 3;
 
 /** Uma rodada de busca somada página a página (a extensão manda cada página lida separada). */
 export interface LeituraBusca {

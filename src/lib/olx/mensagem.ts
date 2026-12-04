@@ -34,6 +34,16 @@ export function variaveisDesconhecidas(template: string): string[] {
 
 const dinheiro = (n: number) => `R$ ${n.toLocaleString('pt-BR')}`;
 
+/**
+ * A cidade como vai na mensagem: só o município ("Joinville, Centro" vira "Joinville"). Se o que foi lido do card não
+ * tem cara de nome de cidade (número, símbolo, texto comprido), sai vazio e a mensagem fica sem "em {cidade}":
+ * melhor não citar a cidade do que citar um selo da OLX para o vendedor.
+ */
+export function cidadeParaMensagem(cidade: string | null | undefined): string {
+  const c = ((cidade ?? '').split(/[,|]/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  return /^\p{L}[\p{L}' .-]{1,39}$/u.test(c) ? c : '';
+}
+
 export function renderizar(template: string, ctx: ContextoMensagem, sorteio: () => number = Math.random): string {
   const comOpcoes = template.replace(/\[([^\[\]]*)\]/g, (_, miolo: string) => {
     const opcoes = miolo.split('|').map((o) => o.trim()).filter(Boolean);
@@ -45,7 +55,9 @@ export function renderizar(template: string, ctx: ContextoMensagem, sorteio: () 
     cidade: ctx.cidade,
     preco: ctx.preco != null ? dinheiro(ctx.preco) : '',
   };
-  const texto = comOpcoes
+  // Variável sem valor (card sem cidade ou sem preço) sai junto com a preposição: "…do Gol em {cidade}." vira "…do Gol.".
+  const semVazias = Object.entries(valores).reduce((t, [nome, valor]) => (valor ? t : t.replace(new RegExp(`(?:\\s+(?:em|de|do|da|no|na|por))?\\s*\\{\\s*${nome}\\s*\\}`, 'gi'), '')), comOpcoes);
+  const texto = semVazias
     .replace(/\{([^{}]*)\}/g, (inteiro, nome: string) => (nome.trim() in valores ? valores[nome.trim()] : inteiro))
     .replace(/[ \t]+/g, ' ')
     .replace(/ +([,.!?])/g, '$1')
@@ -77,5 +89,5 @@ export function previaDoLead(l: Lead, cfg: Config, agora: number): string | null
   const busca = cfg.buscas.find((b) => b.id === l.buscaId);
   const sorteio = sorteioFixo(l.id);
   const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
-  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: (l.cidade.split(',')[0] ?? '').trim(), preco: l.preco, agora }, sorteio) : null;
+  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: cidadeParaMensagem(l.cidade), preco: l.preco, agora }, sorteio) : null;
 }
