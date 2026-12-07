@@ -437,6 +437,13 @@ test('contas: cliente entra com a senha dele; bloqueado não entra; administrado
   assert.equal(trocou.ok, true);
   assert.equal((await repo.clientePorId(cliente.id))!.geracao, 2, 'troca de senha derruba as sessões');
 
+  // O administrador escolhe a senha (6 ou mais) para quem é próximo; vazio continua sorteando.
+  await assert.rejects(contas.redefinirSenha((await repo.clientePorId(cliente.id))!, '12345'), /de 6 a 200/);
+  assert.equal(await contas.redefinirSenha((await repo.clientePorId(cliente.id))!, '123456'), '123456');
+  assert.equal((await contas.autenticar('corretor@exemplo.com', '123456', '5.5.5.5', AGORA)).ok, true);
+  assert.equal((await repo.clientePorId(cliente.id))!.geracao, 3, 'senha escolhida também derruba as sessões');
+  assert.equal((await contas.trocarSenha((await repo.clientePorId(cliente.id))!, '123456', 'nova-senha-123')).ok, true);
+
   await contas.editarCliente((await repo.clientePorId(cliente.id))!, { ativo: false });
   assert.equal((await contas.autenticar('corretor@exemplo.com', 'nova-senha-123', '3.3.3.3', AGORA)).ok, false, 'bloqueado não entra');
   assert.equal((await repo.clientePorId(cliente.id))!.extTokenHash, null, 'bloquear desliga a extensão');

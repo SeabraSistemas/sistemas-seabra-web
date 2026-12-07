@@ -139,6 +139,9 @@ export const TELAS_INICIO = 10;
 /** As primeiras telas montam a busca; o robô só trabalha depois delas. As outras acompanham a busca, o ensaio e o envio. */
 export const TELAS_CONFIGURACAO = 7;
 
+/** Senha do cliente: 6 caracteres ou mais (o administrador pode escolher uma simples para quem é próximo). */
+export const MIN_SENHA = 6;
+
 export type StatusLead = 'fila' | 'enviado' | 'respondeu' | 'descartado' | 'ignorado' | 'erro';
 
 export interface Lead {

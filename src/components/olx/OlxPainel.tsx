@@ -16,7 +16,7 @@ import type { Recado } from '@/lib/olx/recados';
 import { LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
 import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA } from '@/lib/olx/config';
 import { previaDoLead } from '@/lib/olx/mensagem';
-import { HORA_MAX, HORA_MIN, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
+import { HORA_MAX, HORA_MIN, MIN_SENHA, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
 interface Telegram {
@@ -1065,7 +1065,7 @@ function Conta({ dados, proprio, api, recarregar }: { dados: Dados; proprio: boo
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-medium">Trocar a senha</h3>
           <Rotulo texto="Senha atual"><input className={campo} type="password" autoComplete="current-password" value={atual} onChange={(e) => setAtual(e.target.value)} /></Rotulo>
-          <Rotulo texto="Senha nova (8 caracteres ou mais)"><input className={campo} type="password" autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} /></Rotulo>
+          <Rotulo texto={`Senha nova (${MIN_SENHA} caracteres ou mais)`}><input className={campo} type="password" autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} /></Rotulo>
           <Button onClick={trocar} disabled={!atual || nova.length < 8}><Save className="size-4" /> Trocar</Button>
           {msg && <p className={cn('text-sm', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</p>}
         </div>

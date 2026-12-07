@@ -1,7 +1,7 @@
 import { after, NextResponse } from 'next/server';
 import { falha, SEM_CACHE, soAdmin } from '@/lib/olx/acesso';
 import { lerConfig, lerEstadoRobo, lerLeads, repo } from '@/lib/olx/armazem';
-import { criarCliente, editarCliente, redefinirSenha } from '@/lib/olx/contas';
+import { criarCliente, editarCliente, problemaSenha, redefinirSenha } from '@/lib/olx/contas';
 import { diagnosticar, resumirDiagnostico } from '@/lib/olx/diagnostico';
 import { resumo } from '@/lib/olx/funil';
 import { botOuNada } from '@/lib/olx/telegram';
@@ -107,7 +107,12 @@ export async function PATCH(request: Request) {
     const cliente = await repo().clientePorId(c.id);
     if (!cliente) return NextResponse.json({ erro: 'cliente não encontrado' }, { status: 404 });
     if (cliente.papel === 'admin' && (c.acao !== 'editar' || c.ativo === false)) return NextResponse.json({ erro: 'o administrador não se bloqueia nem troca a senha aqui' }, { status: 400 });
-    if (c.acao === 'redefinirSenha') return NextResponse.json({ senha: await redefinirSenha(cliente) }, { headers: SEM_CACHE });
+    if (c.acao === 'redefinirSenha') {
+      const escolhida = typeof c.senha === 'string' && c.senha !== '' ? c.senha : undefined;
+      const motivo = escolhida != null ? problemaSenha(escolhida) : null;
+      if (motivo) return NextResponse.json({ erro: motivo }, { status: 400 });
+      return NextResponse.json({ senha: await redefinirSenha(cliente, escolhida) }, { headers: SEM_CACHE });
+    }
     if (c.acao === 'desparear') {
       await repo().salvarCliente({ ...cliente, extTokenHash: null });
       return NextResponse.json({ ok: true }, { headers: SEM_CACHE });

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import type { Resumo } from '@/lib/olx/funil';
 import { MAX_TEXTO_RECADO, type Recado } from '@/lib/olx/recados';
 import { ROTULO_TIPO, ROTULOS_CONTEXTO, type TipoRelato } from '@/lib/olx/relatos';
-import { TELAS_INICIO } from '@/lib/olx/tipos';
+import { MIN_SENHA, TELAS_INICIO } from '@/lib/olx/tipos';
 
 interface Linha {
   id: string;
@@ -488,7 +488,7 @@ export function OlxAdmin() {
                         Pago até
                         <input type="date" className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground" defaultValue={paraCampo(c.ativoAte)} onBlur={(e) => e.target.value !== paraCampo(c.ativoAte) && patch({ id: c.id, acao: 'editar', ativoAte: e.target.value })} />
                       </label>
-                      <Button size="sm" variant="outline" onClick={async () => { if (!window.confirm(`Gerar senha provisória nova para ${c.email}? A atual deixa de valer.`)) return; const j = await patch({ id: c.id, acao: 'redefinirSenha' }); if (j.senha) setSenha({ email: c.email, senha: j.senha }); }}>
+                      <Button size="sm" variant="outline" onClick={async () => { const escolhida = window.prompt(`Senha nova para ${c.email} (${MIN_SENHA} caracteres ou mais; vazio = sortear uma)`, ''); if (escolhida == null) return; const j = await patch({ id: c.id, acao: 'redefinirSenha', senha: escolhida.trim() }); if (j.senha) setSenha({ email: c.email, senha: j.senha }); }}>
                         <KeyRound className="size-4" /> Nova senha
                       </Button>
                       {c.extensaoPareada && <Button size="sm" variant="ghost" onClick={() => window.confirm('Desligar a extensão pareada deste cliente? Será preciso entrar de novo pelo ícone da extensão.') && patch({ id: c.id, acao: 'desparear' })}><Unplug className="size-4" /> Desligar extensão</Button>}
