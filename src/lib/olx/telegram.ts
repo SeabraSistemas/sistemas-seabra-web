@@ -147,11 +147,14 @@ export interface LeadAviso {
   url: string;
   preco: number | null;
   cidade: string;
+  /** O que o vendedor escreveu (o robô leu no chat). */
+  resposta?: string;
 }
 
 export function avisoResposta(c: Pick<Cliente, 'nome'>, l: LeadAviso): { texto: string; botoes: Botao[][] } {
   const linha2 = [dinheiro(l.preco), l.cidade.split(',')[0]?.trim()].filter(Boolean).join(' · ');
-  const texto = `✅ <b>O vendedor respondeu</b>\n${html(l.titulo)}${linha2 ? `\n${html(linha2)}` : ''}\n\nAssuma a conversa no chat da OLX.${rodape(c)}`;
+  const fala = l.resposta ? `\n\n“${html(l.resposta.slice(0, 300))}”` : '';
+  const texto = `✅ <b>O vendedor respondeu</b>\n${html(l.titulo)}${linha2 ? `\n${html(linha2)}` : ''}${fala}\n\nAssuma a conversa no chat da OLX.${rodape(c)}`;
   const botoes: Botao[][] = [[{ text: 'Abrir a conversa', url: `https://chat.olx.com.br/?list-id=${encodeURIComponent(l.leadId)}` }]];
   const anuncio = linkOlx(l.url);
   if (anuncio) botoes.push([{ text: 'Ver o anúncio', url: anuncio }]);

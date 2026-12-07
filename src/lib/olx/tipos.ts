@@ -162,6 +162,10 @@ export interface Lead {
   tentativas: number;
   /** Enviado de verdade (false = só simulado). */
   real: boolean;
+  /** O que o robô leu como resposta do vendedor (quem e o quê), para conferir no painel. */
+  resposta?: { autor: string; texto: string } | null;
+  /** Voltou para "enviado" para o robô ler de novo; se a resposta se confirmar, não avisa outra vez. */
+  reconferir?: boolean;
 }
 
 export type SessaoOlx = 'ok' | 'expirada' | 'verificacao' | 'desconhecida';

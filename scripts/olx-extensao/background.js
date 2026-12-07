@@ -261,11 +261,11 @@ async function tarefaMonitorar(t) {
   for (const alvo of t.alvos) {
     const r = await comJanela(alvo.chatUrl, (id) => rodar(id, olxLerConversa));
     if (r?.bloqueado) return bloqueio(r.bloqueado);
-    itens.push({ leadId: alvo.leadId, texto: r?.texto || '', nome: r?.nome || '' });
+    itens.push({ leadId: alvo.leadId, texto: r?.texto || '', nome: r?.nome || '', falas: Array.isArray(r?.falas) ? r.falas : [] });
     await dorme(aleat(5000, 12000));
   }
   const res = await enviarResultado({ tipo: 'monitorar', itens });
-  for (const x of res.respondeu || []) avisar('Respondeu na OLX', `${x.titulo} — assuma a conversa.`, true);
+  for (const x of res.respondeu || []) avisar('Respondeu na OLX', `${x.titulo}${x.resposta ? `: “${String(x.resposta).slice(0, 120)}”` : ''} — assuma a conversa.`, true);
   await status(`chat: ${t.alvos.length} conferido(s), ${(res.respondeu || []).length} resposta(s)`);
 }
 

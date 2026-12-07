@@ -4,7 +4,7 @@ import { aplicarRegras, cidadeConfere } from '@/lib/olx/filtro';
 import { expirarSemResposta } from '@/lib/olx/funil';
 import { parseCard } from '@/lib/olx/leitura';
 import { marcarPresenca } from '@/lib/olx/pausa';
-import { detectarResposta } from '@/lib/olx/resposta';
+import { acharResposta, type FalaDoChat } from '@/lib/olx/resposta';
 import { podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import type { LeadAviso } from '@/lib/olx/telegram';
 import { FALHAS_ENVIO_SEGUIDAS, type Lead, type LeituraBusca } from '@/lib/olx/tipos';
@@ -179,10 +179,11 @@ export async function aplicarEnvio(clienteId: string, r: ResultadoEnvio, agora =
 }
 
 /** Texto de cada conversa lida → quem respondeu. Devolve os anúncios para o aviso ao corretor (extensão e Telegram). */
-export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string; nome?: string }[], agora = Date.now()): Promise<{ respondeu: LeadAviso[]; expirados: number }> {
+export async function aplicarMonitor(clienteId: string, itens: { leadId: string; texto: string; nome?: string; falas?: FalaDoChat[] }[], agora = Date.now()): Promise<{ respondeu: LeadAviso[]; expirados: number }> {
   const cfg = await lerConfig(clienteId);
   const porId = new Map(itens.map((i) => [i.leadId, String(i.texto).slice(0, 20_000)]));
   const nomes = new Map(itens.map((i) => [i.leadId, typeof i.nome === 'string' ? i.nome.slice(0, 60) : '']));
+  const falas = new Map(itens.map((i) => [i.leadId, i.falas ?? null]));
   let respondeu: LeadAviso[] = [];
   const expirados = await atualizarLeads(
     clienteId,
@@ -190,9 +191,12 @@ export async function aplicarMonitor(clienteId: string, itens: { leadId: string;
       respondeu = []; // a função pode rodar de novo se houver conflito na gravação
       const depois = leads.map((l) => {
         if (l.status !== 'enviado' || !l.real || !porId.has(l.id)) return l;
-        const resp = detectarResposta(porId.get(l.id) as string, l.mensagem, l.titulo, nomes.get(l.id));
-        if (resp) respondeu.push({ leadId: l.id, titulo: l.titulo, url: l.url, preco: l.preco, cidade: l.cidade });
-        return { ...l, ultimaVerificacaoEm: agora, ...(resp ? { status: 'respondeu' as const, respondeuEm: agora, motivo: null } : {}) };
+        const resp = acharResposta(porId.get(l.id) as string, l.mensagem, nomes.get(l.id), falas.get(l.id));
+        // Reconferida (a resposta antiga foi posta em dúvida): se ela se confirma, o corretor já foi avisado.
+        if (resp && !l.reconferir) respondeu.push({ leadId: l.id, titulo: l.titulo, url: l.url, preco: l.preco, cidade: l.cidade, resposta: resp.texto });
+        const { reconferir: _r, ...resto } = l;
+        if (!resp) return { ...resto, ultimaVerificacaoEm: agora, ...(l.reconferir ? { respondeuEm: null, resposta: null } : {}) };
+        return { ...resto, ultimaVerificacaoEm: agora, status: 'respondeu' as const, respondeuEm: l.respondeuEm ?? agora, motivo: null, resposta: resp };
       });
       const exp = expirarSemResposta(depois, agora, cfg.monitoramento.diasMonitorar);
       return { leads: exp.leads, resultado: exp.expirados };

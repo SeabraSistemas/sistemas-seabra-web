@@ -343,6 +343,32 @@ async function olxEscreverEnviar(texto, simular) {
   }
 }
 
+/**
+ * Blocos de mensagens da conversa com o lado da tela, o mais novo primeiro (a ordem da página). A OLX desenha cada bloco
+ * com o nome e o horário numa linha alinhada ("justify-end" à direita: saiu desta conta; "justify-start" à esquerda: o
+ * vendedor) e as mensagens embaixo. O lado diz quem escreveu, seja qual for o nome em cima. Visto em 07/12/2026.
+ */
+function olxFalasDaConversa(raiz) {
+  const classe = (el) => (el && el.getAttribute && el.getAttribute('class')) || '';
+  const out = [];
+  for (const hora of raiz.querySelectorAll('span')) {
+    const h = (hora.textContent || '').trim();
+    if (hora.children.length || !/^\d{1,2}:\d{2}$/.test(h)) continue;
+    const linha = hora.parentElement;
+    const bloco = linha && linha.parentElement;
+    if (!bloco) continue;
+    const l = classe(linha);
+    const b = classe(bloco);
+    const lado = /\bjustify-end\b/.test(l) && /\bitems-end\b/.test(b) ? 'eu' : /\bjustify-start\b/.test(l) && /\bitems-start\b/.test(b) ? 'outro' : '';
+    if (!lado) continue;
+    const autor = olxTextoPorNos(linha).split('\n').filter((x) => x.trim() !== h).join(' ').trim();
+    const texto = [...bloco.children].filter((c) => c !== linha).map((c) => olxTextoPorNos(c)).join('\n').trim();
+    out.push({ lado, autor: autor.slice(0, 80), hora: h, texto: texto.slice(0, 2000) });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 /** Chat: texto só da conversa aberta (sem a lista lateral, que traria respostas de outras conversas). */
 async function olxLerConversa() {
   const dorme = olxDorme;
@@ -365,5 +391,5 @@ async function olxLerConversa() {
   // Primeiro nome de quem está do outro lado ("Responder Maria"): o servidor só conta como resposta o que essa pessoa disse.
   const rotulo = caixa.getAttribute('aria-label') || '';
   const nome = /^Responder\s/i.test(rotulo) ? rotulo.replace(/^Responder\s*/i, '').trim().slice(0, 60) : '';
-  return { texto: (visivel.trim() ? visivel : olxTextoPorNos(raiz)).slice(0, 20000), nome };
+  return { texto: (visivel.trim() ? visivel : olxTextoPorNos(raiz)).slice(0, 20000), nome, falas: olxFalasDaConversa(raiz) };
 }

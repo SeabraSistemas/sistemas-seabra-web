@@ -15,7 +15,7 @@ import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco
 import { ajustarSaudacao, cidadeParaMensagem, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
 import { assinaturaValida, configPadrao, estadoRoboVazio, FALHAS_ENVIO_SEGUIDAS, REGRAS_VAZIAS, TELAS_CONFIGURACAO, TELAS_INICIO, type Anuncio, type Lead } from '@/lib/olx/tipos';
-import { detectarResposta } from '@/lib/olx/resposta';
+import { acharResposta, detectarResposta, type FalaDoChat } from '@/lib/olx/resposta';
 import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
 import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, chatsDaVez, intervaloDoChatMs, MAX_CHATS_RODADA, proximaTarefa as tarefaBruta } from '@/lib/olx/tarefa';
 import { diagnosticar, problemasDaVigia, resumirDiagnostico, textoDiagnostico, type EntradaDiagnostico } from '@/lib/olx/diagnostico';
@@ -314,6 +314,19 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.deepEqual([m.respondeu[0].url, m.respondeu[0].preco], ['https://sc.olx.com.br/a/carro-teste-1000001', 100000], 'o aviso leva o link e o preço');
   l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
   assert.equal(l.status, 'respondeu');
+  assert.deepEqual(l.resposta, { autor: 'Super Auto', texto: 'Pode vir ver sim' }, 'guarda quem respondeu e o quê');
+  assert.equal(m.respondeu[0].resposta, 'Pode vir ver sim');
+
+  // Reconferida: volta a "enviado"; a resposta que se confirma não avisa de novo, a que some fica aguardando.
+  await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, status: 'enviado' as const, reconferir: true } : x)), resultado: null }));
+  const m2 = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: '', falas: [{ lado: 'outro', autor: 'Super Auto', hora: '09:40', texto: 'Pode vir ver sim' }, { lado: 'eu', autor: 'Você', hora: '09:12', texto: MSG }] }], AGORA + 7_200_000);
+  assert.equal(m2.respondeu.length, 0, 'já tinha sido avisado');
+  l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.deepEqual([l.status, l.reconferir, l.respondeuEm], ['respondeu', undefined, AGORA + 3_600_000], 'mantém a hora da primeira resposta');
+  await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, status: 'enviado' as const, reconferir: true } : x)), resultado: null }));
+  await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: '', falas: [{ lado: 'eu', autor: 'Admin', hora: '09:40', texto: 'Sou corretor' }, { lado: 'eu', autor: 'Você', hora: '09:12', texto: MSG }] }], AGORA + 7_200_000);
+  l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.deepEqual([l.status, l.reconferir, l.respondeuEm, l.resposta], ['enviado', undefined, null, null], 'só a conta falou: continua aguardando');
 
   await ap.aplicarAlerta(C, 'A OLX bloqueou o acesso', AGORA);
   assert.ok((await a.lerEstadoRobo(C)).pausadoAte >= AGORA + 6 * 3_600_000);
@@ -1216,6 +1229,34 @@ test('resposta: aviso de segurança da OLX nas conversas de veículo não é res
   assert.equal(detectarResposta(respondeu, MINHA, undefined, ''), true);
   // Separador de dia logo depois de um horário não vira mensagem.
   assert.equal(detectarResposta(`Qualquer coisa\n06:47\nTerça, 01 de dezembro de 2026\nVocê\n06:40\n${MINHA}`, MINHA), false);
+});
+
+test('resposta: mensagem da própria conta nunca conta, nem a do robô nem a que o corretor escreve à mão (07/12/2026)', () => {
+  const MINHA = 'Olá, Vi seu anúncio do Toyota Hilux SW4 SRX 4X4 2.8 TDI 16V Dies. Aut. 2024 em Itapema. Se for vender, pretende investir em outro?';
+  const eu = (autor: string, hora: string, texto: string): FalaDoChat => ({ lado: 'eu', autor, hora, texto });
+  const outro = (autor: string, hora: string, texto: string): FalaDoChat => ({ lado: 'outro', autor, hora, texto });
+
+  // Blocos lidos com o lado da tela (0.3.8). Os quatro primeiros vieram da conversa real "Som de computador" em 07/12.
+  const real = [eu('Você', '09:38', 'Teste do robô 0.3.7\nLida'), outro('S Solutions', '15:58', 'Oi, tudo bem? Melhora o preço?'), eu('Você', '14:53', 'Sim, ainda está disponível.'), outro('S Solutions', '14:49', 'Olá, tudo bem? Vi seu anúncio do Som de computador. Ainda está disponível?')];
+  assert.equal(acharResposta('', 'Teste do robô 0.3.7', 'S', real), null, 'a minha é a mais nova: ninguém respondeu');
+  assert.deepEqual(acharResposta('S Solutions', 'Sim, ainda está disponível.', 'S', real), { autor: 'S Solutions', texto: 'Oi, tudo bem? Melhora o preço?' });
+
+  // O Rafael escreveu à mão depois do robô; em cima da mensagem dele pode vir outro nome que não "Você": o lado manda.
+  assert.equal(acharResposta('', MINHA, 'João', [eu('Admin', '11:30', 'Sou corretor de consórcio.'), eu('Você', '10:15', `${MINHA}\nLida`)]), null);
+  assert.equal(acharResposta('', MINHA, 'João', [eu('Você', '11:30', `Sou corretor de consórcio.\n${MINHA}\nLida`)]), null, 'as duas juntas no mesmo bloco');
+  // Vendedor respondeu e o Rafael continuou a conversa: conta a do vendedor.
+  const conversa = [eu('Você', '12:00', 'Ótimo, posso te ligar?'), outro('João Silva', '11:45', 'Tenho interesse sim'), eu('Você', '10:15', MINHA)];
+  assert.deepEqual(acharResposta('João Silva', MINHA, 'João', conversa), { autor: 'João Silva', texto: 'Tenho interesse sim' });
+  // Fala antiga do vendedor, de antes da mensagem do robô, não conta.
+  assert.equal(acharResposta('João Silva', MINHA, 'João', [eu('Você', '10:15', MINHA), outro('João Silva', '09:00', 'Ainda tenho')]), null);
+
+  // Sem os blocos (extensão 0.3.7), pelo texto.
+  const topo = 'Toyota Hilux SW4\nJoão Silva';
+  assert.equal(detectarResposta(`${topo}\nVocê\n11:30\nSou corretor de consórcio.\n${MINHA}\nLida`, MINHA, undefined, 'João'), false, 'bloco com duas minhas');
+  assert.equal(detectarResposta(`${topo}\nAdmin\n11:30\nSou corretor de consórcio.\nVocê\n10:15\n${MINHA}`, MINHA, undefined, 'João'), false, 'outro nome do meu lado não é o vendedor');
+  assert.equal(detectarResposta(`Invest Cartas\n10:15\n${MINHA}\nLida`, MINHA), false, 'a mensagem do robô com outro nome em cima continua sendo minha');
+  assert.equal(detectarResposta(`Admin\n11:30\nSou corretor.\n${MINHA}\nLida`, MINHA), false, 'bloco do robô com outro nome em cima');
+  assert.deepEqual(acharResposta(`${topo}\nJoão Silva\n11:45\nTenho interesse sim\nVocê\n10:15\n${MINHA}`, MINHA, 'João'), { autor: 'João Silva', texto: 'Tenho interesse sim' });
 });
 
 test('envio: conversa que já tinha mensagem minha não recebe outra; envio sem confirmação conta; falhas seguidas desaceleram sem queimar a fila (0.3.7)', async () => {

@@ -414,9 +414,9 @@ function baixarPlanilha(lista: Lead[], nome: string, agora: number) {
     if (/^[=+\-@]/.test(t)) t = `'${t}`; // título de anúncio nunca vira fórmula no Excel
     return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
-  const cab = ['enviada_em', 'anuncio', 'preco', 'cidade', 'situacao', 'respondeu_em', 'link_anuncio', 'link_conversa', 'mensagem', 'encontrado_em', 'motivo'];
+  const cab = ['enviada_em', 'anuncio', 'preco', 'cidade', 'situacao', 'respondeu_em', 'resposta', 'link_anuncio', 'link_conversa', 'mensagem', 'encontrado_em', 'motivo'];
   const corpo = lista.map((l) =>
-    [dataHora(l.enviadoEm), l.titulo, l.preco ?? '', l.cidade, situacao(l, agora), dataHora(l.respondeuEm), l.url, l.enviadoEm != null && l.real ? linkConversa(l.id) : '', l.mensagem ?? '', dataHora(l.encontradoEm), l.motivo ?? '']
+    [dataHora(l.enviadoEm), l.titulo, l.preco ?? '', l.cidade, situacao(l, agora), dataHora(l.respondeuEm), l.resposta ? `${l.resposta.autor}: ${l.resposta.texto}` : '', l.url, l.enviadoEm != null && l.real ? linkConversa(l.id) : '', l.mensagem ?? '', dataHora(l.encontradoEm), l.motivo ?? '']
       .map(cel)
       .join(';'),
   );
@@ -622,6 +622,11 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
                   <span className={cn('inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs', l.status === 'enviado' && !l.real ? 'bg-sky-500/15 text-sky-300' : COR[l.status])}>{situacao(l, agora)}</span>
                   {!v.porEnvio && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
                   {v.porEnvio && l.status === 'descartado' && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
+                  {l.status === 'respondeu' && l.resposta && (
+                    <div className="mt-1 max-w-xs text-xs text-emerald-300/90">
+                      <span className="font-medium">{l.resposta.autor || 'Vendedor'}:</span> “{l.resposta.texto}”
+                    </div>
+                  )}
                 </td>
                 <td className="whitespace-nowrap p-2 text-right">
                   {l.real && l.enviadoEm != null && (
