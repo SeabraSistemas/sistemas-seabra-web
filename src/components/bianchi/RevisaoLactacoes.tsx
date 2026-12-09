@@ -254,7 +254,7 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
     if (alvo) selecionar(alvo.animal_id);
   };
 
-  async function executar(fn: () => PromiseLike<{ error: unknown }>) {
+  async function executar(fn: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
     setOcupado(true);
     setErro(null);
     const { error } = await fn();
@@ -262,6 +262,7 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
     await carregarLista();
     if (pedidoRef.current != null) await carregarAnimal(pedidoRef.current);
     setOcupado(false);
+    return !error;
   }
 
   const marcarOk = (par: Par) =>
@@ -270,6 +271,14 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
   // conferência da fazenda terminar.
   const unir = (par: Par) =>
     executar(() => supabase.rpc('revisao_lactacao_marcar_unir', { p_lactacao_id: par.atual.id, p_prox_lactacao_id: par.proxima.id }));
+  const salvarObservacao = (par: Par, texto: string) =>
+    executar(() =>
+      supabase.rpc('revisao_lactacao_salvar_observacao', {
+        p_lactacao_id: par.atual.id,
+        p_prox_lactacao_id: par.proxima.id,
+        p_texto: texto,
+      }),
+    );
   const desfazer = (revisaoId: number) => executar(() => supabase.rpc('revisao_lactacao_desfazer', { p_revisao_id: revisaoId }));
 
   return (
@@ -365,6 +374,7 @@ function Painel({ supabase, email }: { supabase: SupabaseClient; email: string }
               onOk={marcarOk}
               onUnir={unir}
               onDesfazer={desfazer}
+              onSalvarObservacao={salvarObservacao}
               onAnterior={indice > 0 ? () => irPara(-1) : undefined}
               onProximo={indice >= 0 && indice < filtrados.length - 1 ? () => irPara(1) : undefined}
               onProximoPendente={totais.pendentes > 0 ? proximoPendente : undefined}
@@ -382,6 +392,7 @@ export function FichaAnimal({
   onOk,
   onUnir,
   onDesfazer,
+  onSalvarObservacao,
   onAnterior,
   onProximo,
   onProximoPendente,
@@ -391,6 +402,7 @@ export function FichaAnimal({
   onOk: (p: Par) => void;
   onUnir: (p: Par) => void;
   onDesfazer: (id: number) => void;
+  onSalvarObservacao?: (p: Par, texto: string) => Promise<boolean>;
   onAnterior?: () => void;
   onProximo?: () => void;
   onProximoPendente?: () => void;
@@ -509,6 +521,12 @@ export function FichaAnimal({
                 </>
               )}
             </div>
+            <CampoObservacao
+              key={`obs-${p.atual.id}-${p.proxima.id}-${p.observacao?.em ?? ''}`}
+              par={p}
+              ocupado={ocupado}
+              onSalvar={onSalvarObservacao}
+            />
           </section>
         );
       })}
@@ -582,6 +600,51 @@ export function FichaAnimal({
           </table>
         </div>
       </section>
+    </div>
+  );
+}
+
+function CampoObservacao({
+  par,
+  ocupado,
+  onSalvar,
+}: {
+  par: Par;
+  ocupado: boolean;
+  onSalvar?: (p: Par, texto: string) => Promise<boolean>;
+}) {
+  const salvo = par.observacao?.texto ?? '';
+  const [texto, setTexto] = useState(salvo);
+  const mudou = texto.trim() !== salvo.trim();
+  return (
+    <div className="mt-4 border-t border-rule pt-3">
+      <label className="text-xs font-semibold text-ink-1" htmlFor={`obs-${par.atual.id}-${par.proxima.id}`}>
+        Observação
+      </label>
+      <textarea
+        id={`obs-${par.atual.id}-${par.proxima.id}`}
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        maxLength={4000}
+        rows={2}
+        placeholder="Controles que faltam, datas, qualquer observação"
+        className="mt-1 w-full rounded-campo border border-rule-strong bg-paper px-3 py-2 text-sm text-ink"
+      />
+      <div className="mt-1 flex flex-wrap items-center gap-3">
+        <button
+          className={botao.contorno}
+          disabled={ocupado || !mudou || !onSalvar}
+          onClick={() => onSalvar?.(par, texto)}
+        >
+          {salvo && !texto.trim() ? 'Apagar observação' : 'Salvar observação'}
+        </button>
+        {par.observacao && !mudou && (
+          <span className="text-xs text-ink-2">
+            Salva{par.observacao.por ? ` por ${par.observacao.por}` : ''} em {formatarData(par.observacao.em)}
+          </span>
+        )}
+        {mudou && <span className="text-xs text-aviso">Não salva</span>}
+      </div>
     </div>
   );
 }

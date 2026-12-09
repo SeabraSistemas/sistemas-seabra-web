@@ -41,6 +41,15 @@ export type Revisao = {
   por?: string | null;
 };
 
+/** Observação livre de um par (uma por par; gravar de novo substitui). */
+export type Observacao = {
+  lactacao_id: number;
+  prox_lactacao_id: number;
+  texto: string;
+  em: string;
+  por?: string | null;
+};
+
 export type DetalheAnimal = {
   animal: {
     id: number;
@@ -55,6 +64,7 @@ export type DetalheAnimal = {
   controles: Controle[];
   crias: Cria[];
   revisoes: Revisao[];
+  observacoes?: Observacao[];
 };
 
 export type Indicador = {
@@ -79,6 +89,8 @@ export type Par = {
   /** Crias de transferência de embrião nascidas nesse intervalo (não são parto dela). */
   teEntre: number;
   indicador: Indicador;
+  /** Observação livre do par, se houver. */
+  observacao: Observacao | null;
   /** Marcação já feita para este par ('ok' ou 'unir'), se houver. */
   revisao: Revisao | null;
 };
@@ -160,7 +172,9 @@ export function montarPares(det: DetalheAnimal): Par[] {
     const revisao =
       det.revisoes.find((r) => r.decisao !== 'unida' && r.lactacao_id === atual.id && r.prox_lactacao_id === proxima.id) ??
       null;
-    pares.push({ atual, proxima, ultimoControle, primeiroControle, diasEntreControles, diasFimInicio, partosEntre, teEntre, indicador, revisao });
+    const observacao =
+      (det.observacoes ?? []).find((o) => o.lactacao_id === atual.id && o.prox_lactacao_id === proxima.id) ?? null;
+    pares.push({ observacao, atual, proxima, ultimoControle, primeiroControle, diasEntreControles, diasFimInicio, partosEntre, teEntre, indicador, revisao });
   }
   return pares;
 }
