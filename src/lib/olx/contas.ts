@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { gerarHash, verificarSenha } from '@/lib/adm/password';
 import { repo } from '@/lib/olx/armazem';
 import { avaliarBloqueio, chaveTentativa, type Bloqueio } from '@/lib/olx/sessao';
-import type { Cliente } from '@/lib/olx/tipos';
+import { MIN_SENHA, type Cliente } from '@/lib/olx/tipos';
 
 /**
  * Contas do serviço /olx. Dois tipos de gente entram:
@@ -30,7 +30,12 @@ export function gerarSenhaProvisoria(): string {
   return `${grupo()}-${grupo()}-${grupo()}`;
 }
 
-export const MIN_SENHA = 8;
+export { MIN_SENHA };
+
+/** A senha que alguém escolheu serve? (null = serve; senão, o motivo.) */
+export function problemaSenha(senha: string): string | null {
+  return senha.length < MIN_SENHA || senha.length > 200 ? `a senha precisa ter de ${MIN_SENHA} a 200 caracteres` : null;
+}
 
 async function garantirAdmin(agora: number): Promise<Cliente> {
   const r = repo();
@@ -116,16 +121,17 @@ export async function criarCliente(dados: { nome: string; email: string; ativoAt
   return { cliente, senha };
 }
 
-/** Nova senha provisória (cliente esqueceu): derruba as sessões abertas. */
-export async function redefinirSenha(cliente: Cliente): Promise<string> {
-  const senha = gerarSenhaProvisoria();
+/** Nova senha (cliente esqueceu): a que o administrador escolheu ou uma provisória sorteada. Derruba as sessões abertas. */
+export async function redefinirSenha(cliente: Cliente, escolhida?: string): Promise<string> {
+  if (escolhida != null && problemaSenha(escolhida)) throw new Error(problemaSenha(escolhida) as string);
+  const senha = escolhida ?? gerarSenhaProvisoria();
   await repo().salvarCliente({ ...cliente, senhaHash: await gerarHash(senha), geracao: cliente.geracao + 1 });
   return senha;
 }
 
 export async function trocarSenha(cliente: Cliente, atual: string, nova: string): Promise<{ ok: true; cliente: Cliente } | { ok: false; erro: string }> {
   if (cliente.papel === 'admin') return { ok: false, erro: 'a senha do administrador é a do /adm' };
-  if (nova.length < MIN_SENHA || nova.length > 200) return { ok: false, erro: `a senha nova precisa ter de ${MIN_SENHA} a 200 caracteres` };
+  if (problemaSenha(nova)) return { ok: false, erro: problemaSenha(nova) as string };
   if (!(await verificarSenha(atual, cliente.senhaHash))) return { ok: false, erro: 'a senha atual não confere' };
   const novo = { ...cliente, senhaHash: await gerarHash(nova), geracao: cliente.geracao + 1 };
   await repo().salvarCliente(novo);

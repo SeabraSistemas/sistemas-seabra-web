@@ -1,4 +1,4 @@
-import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, type Ritmo } from '@/lib/olx/tipos';
+import { HORA_MAX, HORA_MIN, type Ritmo } from '@/lib/olx/tipos';
 
 const BRT_MS = 3 * 3_600_000;
 const HORA = 3_600_000;
@@ -17,16 +17,16 @@ export interface Decisao {
   motivo: string | null;
 }
 
-/** A janela do cliente, sempre dentro do horário de gente (7h–17h), mesmo que a configuração diga outra coisa. */
+/** A janela do cliente, sempre dentro do dia (0h–24h), mesmo que a configuração diga outra coisa. */
 export function janela(r: Ritmo): { inicio: number; fim: number } {
-  const inicio = Math.max(HORA_HUMANA_INICIO, Math.min(r.horaInicio, HORA_HUMANA_FIM - 1));
-  const fim = Math.min(HORA_HUMANA_FIM, Math.max(r.horaFim, inicio + 1));
+  const inicio = Math.max(HORA_MIN, Math.min(r.horaInicio, HORA_MAX - 1));
+  const fim = Math.min(HORA_MAX, Math.max(r.horaFim, inicio + 1));
   return { inicio, fim };
 }
 
 /**
  * O robô pode trabalhar AGORA (buscar, enviar, olhar o chat)? null = pode; senão, o motivo. Fora dos dias
- * marcados ou fora da janela ele não faz nada, para a conta da OLX só se mexer em horário de gente.
+ * marcados ou fora da janela ele não faz nada.
  */
 export function foraDoExpediente(agora: number, r: Ritmo): string | null {
   const l = local(agora);

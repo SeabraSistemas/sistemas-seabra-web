@@ -36,7 +36,7 @@ cliente marca os que quer (ou "Aprovar todos").
    valor na hora) e confirmar o e-mail de contato.
    - O painel pergunta se a conta é de comerciante (trader). Como o serviço é vendido, a resposta é sim; a loja
      passa a mostrar os dados de contato da empresa na página da extensão.
-2. **Itens → Novo item** → enviar o zip `prospeccao-seabra-loja-0.3.1.zip`.
+2. **Itens → Novo item** → enviar o zip `prospeccao-seabra-loja-0.3.4.zip`.
 3. **Página na loja (Store listing)**: os textos da seção abaixo.
 4. **Privacidade (Privacy practices)**: os textos da seção abaixo.
 5. **Distribuição**: Visibilidade **Não listado**; Regiões: **Brasil**; Gratuito.

@@ -11,6 +11,8 @@ export interface NavLink {
   label: string;
   /** Outras rotas que também deixam esta aba acesa (ex.: Régua e Saídas dentro de Produção). */
   tambem?: string[];
+  /** Só acende na própria rota, não nas filhas (ex.: Metas → Plano, que tem /acompanhamento abaixo). */
+  exato?: boolean;
 }
 
 /**

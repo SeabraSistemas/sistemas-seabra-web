@@ -3,8 +3,12 @@
  * oferece para baixar; abaixo da mínima a extensão avisa o cliente para baixar de novo.
  * Ao editar a extensão: subir a versão no manifest, aqui, e rodar scripts/olx-extensao-empacotar.sh.
  */
-export const VERSAO_ATUAL_EXTENSAO = '0.3.1';
-export const VERSAO_MINIMA_EXTENSAO = '0.2.0';
+export const VERSAO_ATUAL_EXTENSAO = '0.3.8';
+/**
+ * Abaixo da mínima o painel não dá tarefa. 0.3.7: até a 0.3.6 o envio travava com a janela do robô escondida (no Windows
+ * ela nasce atrás da janela em uso e o Chrome atrasa o relógio da página), e a 0.3.4 lia zero anúncios em janela estreita.
+ */
+export const VERSAO_MINIMA_EXTENSAO = '0.3.7';
 export const ARQUIVO_EXTENSAO = `/olx/prospeccao-olx-${VERSAO_ATUAL_EXTENSAO}.zip`;
 
 /**

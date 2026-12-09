@@ -1,9 +1,12 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { falha, SEM_CACHE, soAdmin } from '@/lib/olx/acesso';
 import { lerConfig, lerEstadoRobo, lerLeads, repo } from '@/lib/olx/armazem';
-import { criarCliente, editarCliente, redefinirSenha } from '@/lib/olx/contas';
+import { criarCliente, editarCliente, problemaSenha, redefinirSenha } from '@/lib/olx/contas';
+import { diagnosticar, resumirDiagnostico } from '@/lib/olx/diagnostico';
 import { resumo } from '@/lib/olx/funil';
+import { botOuNada } from '@/lib/olx/telegram';
 import { assinaturaValida } from '@/lib/olx/tipos';
+import { vigiar } from '@/lib/olx/vigia';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,7 +32,7 @@ export async function GET(request: Request) {
       const d = new Date(agora - BRT_MS);
       return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + BRT_MS;
     })();
-    const clientes = await repo().listarClientes();
+    const [clientes, bot] = await Promise.all([repo().listarClientes(), botOuNada()]);
     const linhas = await Promise.all(
       clientes.map(async (c) => {
         const [estado, leads, cfg] = await Promise.all([lerEstadoRobo(c.id), lerLeads(c.id), lerConfig(c.id)]);
@@ -52,10 +55,24 @@ export async function GET(request: Request) {
           enviadosHoje: estado.envios.filter((e) => e >= inicioDia).length,
           modo: cfg.pausado ? 'pausado' : cfg.modoSimulado ? 'ensaio' : 'real',
           buscas: cfg.buscas.filter((b) => b.ativa).length,
+          inicio: cfg.inicio,
+          diagnostico: resumirDiagnostico(
+            diagnosticar({
+              papel: c.papel,
+              assinaturaValida: assinaturaValida(c, agora),
+              extensaoPareada: c.extTokenHash != null,
+              telegram: { disponivel: bot != null, ligado: c.telegramChatId != null },
+              config: cfg,
+              estado,
+              agora,
+            }),
+          ),
           resumo: resumo(leads),
         };
       }),
     );
+    const origem = new URL(request.url).origin;
+    after(() => vigiar(origem));
     return NextResponse.json({ clientes: linhas, agora }, { headers: SEM_CACHE });
   } catch (e) {
     return falha(e);
@@ -90,7 +107,12 @@ export async function PATCH(request: Request) {
     const cliente = await repo().clientePorId(c.id);
     if (!cliente) return NextResponse.json({ erro: 'cliente não encontrado' }, { status: 404 });
     if (cliente.papel === 'admin' && (c.acao !== 'editar' || c.ativo === false)) return NextResponse.json({ erro: 'o administrador não se bloqueia nem troca a senha aqui' }, { status: 400 });
-    if (c.acao === 'redefinirSenha') return NextResponse.json({ senha: await redefinirSenha(cliente) }, { headers: SEM_CACHE });
+    if (c.acao === 'redefinirSenha') {
+      const escolhida = typeof c.senha === 'string' && c.senha !== '' ? c.senha : undefined;
+      const motivo = escolhida != null ? problemaSenha(escolhida) : null;
+      if (motivo) return NextResponse.json({ erro: motivo }, { status: 400 });
+      return NextResponse.json({ senha: await redefinirSenha(cliente, escolhida) }, { headers: SEM_CACHE });
+    }
     if (c.acao === 'desparear') {
       await repo().salvarCliente({ ...cliente, extTokenHash: null });
       return NextResponse.json({ ok: true }, { headers: SEM_CACHE });

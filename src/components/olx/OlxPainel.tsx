@@ -1,32 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Circle, CircleCheck, Download, ExternalLink, FileSpreadsheet, Info, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
-import { RelatarProblema } from '@/components/olx/RelatarProblema';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Bell, Check, Download, ExternalLink, FileSpreadsheet, ListChecks, LogOut, MessageCircle, Moon, Pause, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { Assistente } from '@/components/olx/Assistente';
+import { ConfiguracaoGuiada } from '@/components/olx/ConfiguracaoGuiada';
+import { InstalarExtensao } from '@/components/olx/InstalarExtensao';
+import { diagnosticar, type Destino } from '@/lib/olx/diagnostico';
+import { campo, linkConversa, Explica, Rotulo, FaixaLivre, Numero, Etiquetas, exemploDaCategoria, Variacoes, OndeBuscar, OQueBuscar } from '@/components/olx/campos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import {
-  CATEGORIAS,
-  descreverBusca,
-  filtrosVazios,
-  MAX_MARCAS,
-  MAX_MODELOS,
-  MAX_PAGINAS_RODADA,
-  montarUrlsBusca,
-  NEGOCIOS,
-  nomeAutomatico,
-  porRodada,
-  rotuloEndereco,
-  TIPOS_IMOVEL,
-  ufsInteiras,
-  UFS,
-} from '@/lib/olx/busca-url';
-import { MARCAS_CARRO, marcaPorSlug } from '@/lib/olx/catalogo-carros';
-import { ARQUIVO_EXTENSAO, LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
-import { escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
-import { HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
+import { CATEGORIAS, descreverBusca, filtrosVazios, MAX_PAGINAS_RODADA, montarUrlsBusca, nomeAutomatico, porRodada, rotuloEndereco } from '@/lib/olx/busca-url';
+import type { Recado } from '@/lib/olx/recados';
+import { LOJA_EXTENSAO, VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO, versaoMenor } from '@/lib/olx/extensao';
+import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA } from '@/lib/olx/config';
+import { previaDoLead } from '@/lib/olx/mensagem';
+import { HORA_MAX, HORA_MIN, MIN_SENHA, REGRAS_VAZIAS, TELAS_INICIO, type Busca, type Config, type EstadoRobo, type FiltrosBusca, type Lead, type StatusLead } from '@/lib/olx/tipos';
 import type { Resumo } from '@/lib/olx/funil';
 
 interface Telegram {
@@ -45,6 +35,7 @@ interface Dados {
   estado: EstadoRobo;
   leads: Lead[];
   resumo: Resumo;
+  recados: Recado[];
   /** null = pode trabalhar agora; senão, por que o robô está parado (horário, dia). */
   expediente: string | null;
   agora: number;
@@ -70,337 +61,10 @@ const quando = (ms: number | null) =>
 /** "30/11/26 14:05", no relógio de Brasília. */
 const dataHora = (ms: number | null) =>
   ms == null ? '' : new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-const linkConversa = (id: string) => `https://chat.olx.com.br/?list-id=${encodeURIComponent(id)}`;
 const dia = (ms: number | null) => (ms == null ? '—' : new Date(ms).toLocaleDateString('pt-BR'));
 const dinheiro = (n: number | null) => (n == null ? '—' : `R$ ${n.toLocaleString('pt-BR')}`);
-const numOuNull = (t: string) => (t.trim() === '' ? null : Number(t));
 const horas = (de: number, ate: number) => Array.from({ length: ate - de + 1 }, (_, i) => de + i);
 const texto = 'text-justify text-sm text-muted-foreground hyphens-auto';
-
-const campo = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
-const area = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm';
-
-/** Fecha o que estiver aberto (lista, explicação) ao tocar fora, apertar Esc ou rolar a página (`rolar`). */
-function useFecharFora(ref: React.RefObject<HTMLElement | null>, aberto: boolean, fechar: () => void, rolar = false) {
-  const f = useRef(fechar);
-  useEffect(() => {
-    f.current = fechar;
-  });
-  useEffect(() => {
-    if (!aberto) return;
-    const fora = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) f.current();
-    };
-    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && f.current();
-    const rolou = () => f.current();
-    document.addEventListener('pointerdown', fora);
-    document.addEventListener('keydown', tecla);
-    if (rolar) window.addEventListener('scroll', rolou, true);
-    return () => {
-      document.removeEventListener('pointerdown', fora);
-      document.removeEventListener('keydown', tecla);
-      if (rolar) window.removeEventListener('scroll', rolou, true);
-    };
-  }, [aberto, ref, rolar]);
-}
-
-/** O "i" ao lado de um rótulo: um toque abre a explicação, tocar fora fecha. */
-function Explica({ partes }: { partes: string[] }) {
-  const [pos, setPos] = useState<React.CSSProperties | null>(null);
-  const ref = useRef<HTMLSpanElement>(null);
-  useFecharFora(ref, pos != null, () => setPos(null), true);
-  function alternar() {
-    if (pos) return setPos(null);
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    const largura = Math.min(340, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - largura - 8));
-    setPos(r.bottom + 280 < window.innerHeight ? { left, width: largura, top: r.bottom + 6 } : { left, width: largura, bottom: window.innerHeight - r.top + 6 });
-  }
-  return (
-    <span ref={ref} className="inline-flex">
-      <button
-        type="button"
-        aria-label="Como funciona"
-        aria-expanded={pos != null}
-        onClick={alternar}
-        className={cn('inline-flex size-5 items-center justify-center rounded-full hover:text-foreground', pos ? 'text-foreground' : 'text-muted-foreground')}
-      >
-        <Info className="size-4" />
-      </button>
-      {pos && (
-        <span role="note" style={pos} className="fixed z-50 block space-y-2 rounded-md border border-border bg-card p-3 text-sm font-normal leading-relaxed text-foreground shadow-xl">
-          {partes.map((p, i) => (
-            <span key={i} className="block text-justify hyphens-auto">
-              {p}
-            </span>
-          ))}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** Rótulo de campo. Com `info`, ganha o "i" e vira div (um botão dentro de <label> roubaria o clique do campo). */
-function Rotulo({ texto: t, children, dica, info }: { texto: string; children: React.ReactNode; dica?: string; info?: string[] }) {
-  const Caixa = info ? 'div' : 'label';
-  return (
-    <Caixa className="block space-y-1">
-      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-        {t}
-        {info && <Explica partes={info} />}
-      </span>
-      {children}
-      {dica && <span className="block text-xs text-muted-foreground/80">{dica}</span>}
-    </Caixa>
-  );
-}
-
-/**
- * Faixa que pode ficar em aberto (ano, km): com "Qualquer" marcado os campos somem e o valor é apagado.
- * Desmarcar mostra os campos vazios; o estado "aberto" é só da tela, porque vazio e "qualquer" são a mesma coisa.
- */
-function FaixaLivre({ titulo, qualquer, caixa, vazio, limpar, children }: { titulo: string; qualquer: string; caixa?: string; vazio: boolean; limpar: () => void; children: React.ReactNode }) {
-  const [aberta, setAberta] = useState(false);
-  const livre = vazio && !aberta;
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-        <span className="text-xs font-medium text-muted-foreground">{titulo}</span>
-        <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={livre}
-            onChange={(e) => {
-              setAberta(!e.target.checked);
-              if (e.target.checked) limpar();
-            }}
-          />
-          {qualquer}
-        </label>
-      </div>
-      {livre ? (
-        <button type="button" onClick={() => setAberta(true)} className="flex h-9 w-full items-center truncate whitespace-nowrap rounded-md border border-dashed border-border px-2 text-sm text-muted-foreground hover:text-foreground">
-          {caixa ?? qualquer}
-        </button>
-      ) : (
-        children
-      )}
-    </div>
-  );
-}
-
-function Numero({ valor, onChange, ...r }: { valor: number | null; onChange: (n: number | null) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  return <input {...r} type="number" className={campo} value={valor ?? ''} onChange={(e) => onChange(numOuNull(e.target.value))} />;
-}
-
-interface Opcao {
-  valor: string;
-  rotulo: string;
-  /** Título do grupo (o estado, na lista de municípios). */
-  grupo?: string;
-}
-
-/** Lista de marcar que abre por cima: escolhe um ou vários, sem digitar. O filtro só encurta a lista. */
-function ListaMarcar({ resumo, opcoes, marcados, alternar, limpar, filtro, bloqueio }: {
-  resumo: string;
-  opcoes: Opcao[];
-  marcados: Set<string>;
-  alternar: (valor: string) => void;
-  limpar: () => void;
-  /** Texto do filtro dentro da lista (para listas longas, como os 645 municípios de SP). */
-  filtro?: string;
-  /** Motivo de a lista estar fechada (ex.: escolher o estado antes). */
-  bloqueio?: string | null;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const [busca, setBusca] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  useFecharFora(ref, aberto, () => setAberto(false));
-  const q = semAcento(busca);
-  const visiveis = q ? opcoes.filter((o) => semAcento(o.rotulo).includes(q)) : opcoes;
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        disabled={Boolean(bloqueio)}
-        aria-expanded={aberto}
-        onClick={() => setAberto(!aberto)}
-        className={cn(campo, 'flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60', aberto && 'border-foreground')}
-      >
-        <span className={cn('truncate', (bloqueio || marcados.size === 0) && 'text-muted-foreground')}>{bloqueio || resumo}</span>
-        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-180')} />
-      </button>
-      {aberto && (
-        <div className="absolute inset-x-0 top-10 z-30 rounded-md border border-border bg-card shadow-xl">
-          <div className="flex items-center gap-2 border-b border-border p-2">
-            {filtro ? (
-              <input className={cn(campo, 'h-8')} value={busca} placeholder={filtro} onChange={(e) => setBusca(e.target.value)} />
-            ) : (
-              <span className="flex-1 text-xs text-muted-foreground">{marcados.size === 0 ? 'Nada marcado' : `${marcados.size} marcado${marcados.size === 1 ? '' : 's'}`}</span>
-            )}
-            {marcados.size > 0 && (
-              <button type="button" className="shrink-0 text-xs text-muted-foreground underline hover:text-foreground" onClick={limpar}>
-                Desmarcar tudo
-              </button>
-            )}
-          </div>
-          <div className="max-h-72 overflow-y-auto p-1">
-            {visiveis.map((o, i) => (
-              <Fragment key={o.valor}>
-                {o.grupo && (i === 0 || visiveis[i - 1].grupo !== o.grupo) && (
-                  <div className="sticky top-0 z-10 bg-card px-2 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{o.grupo}</div>
-                )}
-                <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50">
-                  <input type="checkbox" checked={marcados.has(o.valor)} onChange={() => alternar(o.valor)} />
-                  {o.rotulo}
-                </label>
-              </Fragment>
-            ))}
-            {visiveis.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Nada com esse nome nos estados marcados.</p>}
-          </div>
-          <div className="flex justify-end border-t border-border p-2">
-            <Button size="sm" type="button" onClick={() => setAberto(false)}>
-              Pronto
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Etiquetas soltas com ×. */
-function Chips({ itens, tirar }: { itens: { chave: string; rotulo: string }[]; tirar: (chave: string) => void }) {
-  if (itens.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {itens.map((x) => (
-        <span key={x.chave} className="inline-flex items-center gap-1 rounded-full border border-border bg-background py-1 pl-2.5 pr-1.5 text-xs">
-          {x.rotulo}
-          <button type="button" aria-label={`Tirar ${x.rotulo}`} className="rounded-full px-1 text-muted-foreground hover:text-foreground" onClick={() => tirar(x.chave)}>
-            ×
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Palavras uma a uma: escreve, toca em Adicionar (ou Enter) e ela vira etiqueta. Vírgula também separa, para
- * quem digitar "leilão, sinistro" de uma vez. Ao sair do campo, o que ficou escrito entra sozinho (não se perde).
- */
-function Etiquetas({ valor, onChange, placeholder, max = 20 }: { valor: string[]; onChange: (v: string[]) => void; placeholder?: string; max?: number }) {
-  const [t, setT] = useState('');
-  function adicionar() {
-    const novas = t.split(',').map((s) => s.trim().slice(0, 60)).filter(Boolean);
-    if (novas.length === 0) return;
-    const ja = new Set(valor.map(semAcento));
-    const junta = [...valor];
-    for (const n of novas) {
-      if (!ja.has(semAcento(n))) {
-        junta.push(n);
-        ja.add(semAcento(n));
-      }
-    }
-    onChange(junta.slice(0, max));
-    setT('');
-  }
-  const cheio = valor.length >= max;
-  return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <input
-          className={campo}
-          value={t}
-          disabled={cheio}
-          placeholder={cheio ? `Limite de ${max} palavras` : placeholder}
-          onChange={(e) => setT(e.target.value)}
-          onBlur={adicionar}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              adicionar();
-            }
-          }}
-        />
-        <Button type="button" variant="outline" className="h-9 shrink-0" disabled={cheio || !t.trim()} onClick={adicionar}>
-          <Plus className="size-4" /> Adicionar
-        </Button>
-      </div>
-      <Chips itens={valor.map((v) => ({ chave: v, rotulo: v }))} tirar={(c) => onChange(valor.filter((v) => v !== c))} />
-    </div>
-  );
-}
-
-const MAX_VARIACOES = 10;
-
-type Exemplo = { titulo: string; cidade: string; preco: number };
-/** Anúncio de mentira para a prévia da mensagem. */
-const EXEMPLO: Record<'carros' | 'imoveis' | 'produto', Exemplo> = {
-  carros: { titulo: 'Toyota Hilux CD SRX 4X4 2024', cidade: 'Joinville', preco: 275900 },
-  imoveis: { titulo: 'Apartamento 2 quartos com suíte no Centro', cidade: 'Joinville', preco: 450000 },
-  produto: { titulo: 'Vara de pesca Shimano 1,80 m', cidade: 'Joinville', preco: 350 },
-};
-
-/**
- * Variações da mensagem, uma caixa para cada; cada envio sorteia uma. Sem quebra de linha (vai numa mensagem
- * só). Embaixo, a prévia de cada variação com um anúncio de exemplo.
- */
-function Variacoes({ valor, onChange, minimo, vazio, exemplo }: { valor: string[]; onChange: (v: string[]) => void; minimo: number; vazio?: React.ReactNode; exemplo: Exemplo }) {
-  const desconhecidas = [...new Set(valor.flatMap(variaveisDesconhecidas))];
-  const escritas = valor.map((v, i) => ({ v, i })).filter((x) => x.v.trim());
-  // A prévia sorteia as palavras entre colchetes; "Sortear de novo" refaz o sorteio.
-  const [sorteio, setSorteio] = useState(0);
-  return (
-    <div className="space-y-3">
-      {valor.length === 0 && vazio}
-      {valor.map((v, i) => (
-        <div key={i} className="space-y-1">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Variação {i + 1}</span>
-            {valor.length > minimo && (
-              <button type="button" className="inline-flex items-center gap-1 hover:text-red-300" onClick={() => onChange(valor.filter((_, j) => j !== i))}>
-                <Trash2 className="size-3.5" /> Tirar
-              </button>
-            )}
-          </div>
-          <textarea
-            className={area}
-            rows={2}
-            value={v}
-            placeholder={i === 0 ? '[Olá|Oi], tudo bem? Vi seu anúncio do {titulo} em {cidade}. Ainda está disponível?' : 'Outro jeito de dizer a mesma coisa'}
-            onChange={(e) => onChange(valor.map((x, j) => (j === i ? e.target.value.replace(/\s*\n+\s*/g, ' ') : x)))}
-          />
-        </div>
-      ))}
-      {desconhecidas.length > 0 && <p className="text-sm text-amber-300">Variável que não existe: {desconhecidas.map((v) => `{${v}}`).join(', ')}. Ela iria como está para o anunciante.</p>}
-      {escritas.length > 0 && (
-        <div className="space-y-1.5 rounded-md bg-muted/40 p-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Prévia com um anúncio de exemplo ({exemplo.titulo})</span>
-            <button type="button" className="underline hover:text-foreground" onClick={() => setSorteio(sorteio + 1)}>
-              Sortear de novo
-            </button>
-          </div>
-          {escritas.map(({ v, i }) => (
-            <p key={`${i}-${sorteio}`} className="text-justify hyphens-auto">
-              <span className="mr-1 text-xs text-muted-foreground">{i + 1}.</span>“{renderizar(v, exemplo)}”
-            </p>
-          ))}
-        </div>
-      )}
-      {valor.length < MAX_VARIACOES ? (
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...valor, ''])}>
-          <Plus className="size-4" /> {valor.length === 0 ? 'Escrever mensagem só para esta busca' : 'Adicionar variação'}
-        </Button>
-      ) : (
-        <p className="text-xs text-muted-foreground">Limite de {MAX_VARIACOES} variações.</p>
-      )}
-    </div>
-  );
-}
 
 export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' | 'admin' }; alvo: string | null }) {
   const [dados, setDados] = useState<Dados | null>(null);
@@ -409,6 +73,8 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const [aba, setAba] = useState<Aba>('Resultados');
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /** O passo a passo aberto à mão (pelo botão, pelo admin ou pelo diagnóstico), com a tela em que abriu. */
+  const [guiada, setGuiada] = useState<number | null>(null);
   const api = useCallback((caminho: string) => `/olx/api/${caminho}${alvo ? `?c=${encodeURIComponent(alvo)}` : ''}`, [alvo]);
 
   const carregar = useCallback(async () => {
@@ -450,9 +116,48 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
     carregar();
   }
 
+  /** Salvamento da configuração guiada: sem aviso na tela, só diz se deu certo. */
+  async function gravar(c: Config): Promise<boolean> {
+    const r = await fetch(api('config'), { method: 'PUT', headers: CAB, body: JSON.stringify(c) });
+    if (!r.ok) return false;
+    const j = (await r.json()) as { config: Config };
+    setCfg(j.config);
+    setSujo(false);
+    return true;
+  }
+
+  /** Fecha o passo a passo. O cliente que sai nas telas da busca, do ensaio ou do envio não volta mais para elas sozinho. */
+  async function sairDoPassoAPasso() {
+    if (!cfg || !dados) return;
+    const i = cfg.inicio;
+    if (!alvo && dados.cliente.papel === 'cliente' && i.concluidoEm != null && i.acompanhadoEm == null && !(await gravar({ ...cfg, inicio: { ...i, acompanhadoEm: Date.now() } }))) {
+      return setErro('Não consegui salvar. Tente de novo.');
+    }
+    voltarAoPainel();
+  }
+
+  function voltarAoPainel() {
+    setGuiada(null);
+    setErro(null);
+    setAba('Resultados');
+  }
+
   async function mudarLead(id: string, status: 'respondeu' | 'descartado' | 'fila') {
     await fetch(api('leads'), { method: 'PATCH', headers: CAB, body: JSON.stringify({ id, status }) });
     carregar();
+  }
+
+  /** Tira a pausa manual e a automática (bloqueio/verificação da OLX), que o cliente já conferiu no navegador. */
+  async function retomar() {
+    if (!cfg || !dados) return;
+    if (dados.estado.pausadoAte > dados.agora) {
+      const r = await fetch(api('retomar'), { method: 'POST', headers: CAB, body: '{}' });
+      if (!r.ok) return setErro('Não consegui retomar. Tente de novo.');
+    }
+    if (!cfg.pausado) return void carregar();
+    const n = { ...cfg, pausado: false };
+    setCfg(n);
+    await salvar(n);
   }
 
   /** Devolve o recado para mostrar ao lado do botão. */
@@ -473,9 +178,75 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
   const { estado, cliente } = dados;
   const inicioHoje = new Date(new Date(dados.agora).setHours(0, 0, 0, 0)).getTime();
   const hoje = estado.envios.filter((e) => e >= inicioHoje).length;
-  const modo = cfg.pausado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio (só mapeia)' : 'Enviando';
+  const pausaAuto = estado.pausadoAte > dados.agora;
+  const parado = cfg.pausado || pausaAuto;
+  const modo = parado ? 'Pausado' : cfg.modoSimulado ? 'Ensaio (só mapeia)' : 'Enviando';
   const extensaoViva = estado.extensaoVistaEm != null && dados.agora - estado.extensaoVistaEm < 5 * 60_000;
   const extensaoVelha = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO);
+  const extensaoParada = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_MINIMA_EXTENSAO);
+  // O cliente cai no passo a passo até terminar a configuração (o robô espera) e as telas da busca, do ensaio e do envio.
+  const pendente = cliente.papel === 'cliente' && (cfg.inicio.concluidoEm == null || cfg.inicio.acompanhadoEm == null);
+  const configurando = cliente.papel === 'cliente' && cfg.inicio.concluidoEm == null;
+  // Com o que está gravado (não com o que a pessoa está editando e ainda não salvou).
+  const diagnostico = diagnosticar({
+    papel: cliente.papel,
+    assinaturaValida: cliente.assinaturaValida,
+    extensaoPareada: cliente.extensaoPareada,
+    telegram: { disponivel: cliente.telegram.disponivel, ligado: cliente.telegram.ligado },
+    config: dados.config,
+    estado,
+    agora: dados.agora,
+  });
+  const irPara = (d: Destino) => {
+    if (d === 'olx') return void window.open('https://www.olx.com.br', '_blank', 'noopener');
+    if (d === 'configuracao') return void setGuiada(cfg.inicio.passo);
+    setAba(d);
+  };
+
+  if (guiada != null || (pendente && !alvo)) {
+    return (
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl">Prospecção OLX</h1>
+            <p className="text-sm text-muted-foreground">{cliente.nome}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(alvo || guiada != null || !configurando) && (
+              <Button size="sm" variant="ghost" onClick={sairDoPassoAPasso}>
+                <ArrowLeft className="size-4" /> Ir para o painel
+              </Button>
+            )}
+            {!alvo && (
+              <form method="post" action="/olx/api/sair">
+                <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
+              </form>
+            )}
+          </div>
+        </header>
+        {!cliente.assinaturaValida && (
+          <p className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>A assinatura venceu{cliente.ativoAte ? ` em ${dia(cliente.ativoAte)}` : ''}. Fale comigo para renovar.</span>
+          </p>
+        )}
+        {erro && <p className="rounded-md bg-red-500/15 p-2 text-sm text-red-300">{erro}</p>}
+        <ConfiguracaoGuiada
+          inicial={cfg}
+          comecarEm={guiada ?? cfg.inicio.passo}
+          email={cliente.email}
+          conectada={cliente.extensaoPareada && extensaoViva && !extensaoParada}
+          antiga={extensaoVelha ? estado.extensaoVersao : null}
+          antigaLigada={cliente.extensaoPareada && extensaoViva && extensaoParada}
+          aoVivo={{ estado, leads: dados.leads, prontos: dados.resumo.porStatus.fila, expediente: dados.expediente, agora: dados.agora, enviadosHoje: hoje }}
+          recarregar={carregar}
+          salvar={gravar}
+          buscarAgora={buscarAgora}
+          sair={voltarAoPainel}
+        />
+        <Assistente aba="Configuração inicial" api={api} recados={dados.recados ?? []} atualizar={carregar} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
@@ -484,13 +255,23 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <ArrowLeft className="size-4" /> Você está no painel de <strong>{cliente.nome}</strong> ({cliente.email}). Voltar para a lista de clientes.
         </Link>
       )}
+      {alvo && pendente && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+          <span>
+            {configurando ? `Configuração inicial na tela ${cfg.inicio.passo + 1} de ${TELAS_INICIO}. Robô parado até terminar.` : `Passo a passo na tela ${cfg.inicio.passo + 1} de ${TELAS_INICIO}.`}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setGuiada(cfg.inicio.passo)}>
+            Abrir o passo a passo
+          </Button>
+        </div>
+      )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl">Prospecção OLX</h1>
           <p className="text-sm text-muted-foreground">{cliente.nome}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={cn('rounded-full px-3 py-1 font-medium', cfg.pausado ? 'bg-zinc-500/20' : cfg.modoSimulado ? 'bg-sky-500/20 text-sky-300' : 'bg-red-500/25 text-red-300')}>{modo}</span>
+          <span className={cn('rounded-full px-3 py-1 font-medium', parado ? 'bg-zinc-500/20' : cfg.modoSimulado ? 'bg-sky-500/20 text-sky-300' : 'bg-red-500/25 text-red-300')}>{modo}</span>
           <button
             type="button"
             onClick={() => setAba('Extensão')}
@@ -502,25 +283,28 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           <span className={cn('rounded-full px-3 py-1', estado.sessao === 'ok' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-muted')}>
             OLX: {estado.sessao === 'ok' ? 'logado' : estado.sessao === 'verificacao' ? 'pediu verificação' : estado.sessao === 'expirada' ? 'deslogado' : 'não conferido'}
           </span>
-          {dados.expediente && !cfg.pausado && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="O robô só trabalha em horário de gente.">
+          {dados.expediente && !parado && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="Fora dos dias e horários escolhidos.">
               <Moon className="size-3" /> Descansando: {dados.expediente}
             </span>
           )}
           <span className="rounded-full bg-muted px-3 py-1">Hoje: {hoje}/{cfg.ritmo.maxPorDia}</span>
+          <Button size="sm" variant="outline" onClick={() => setGuiada(0)}>
+            <ListChecks className="size-4" /> Passo a passo
+          </Button>
           <Button
             size="sm"
-            variant={cfg.pausado ? 'default' : 'outline'}
-            title={cfg.pausado ? 'O robô volta a buscar e enviar no horário de trabalho.' : 'Freio de mão: o robô para de buscar e enviar até você retomar. Não é o que liga o robô; quem liga é a extensão do Chrome.'}
+            variant={parado ? 'default' : 'outline'}
+            title={parado ? 'O robô volta a buscar e enviar no horário de trabalho.' : 'Freio de mão: o robô para de buscar e enviar até você retomar. Não é o que liga o robô; quem liga é a extensão do Chrome.'}
             onClick={() => {
-              const n = { ...cfg, pausado: !cfg.pausado };
+              if (parado) return void retomar();
+              const n = { ...cfg, pausado: true };
               setCfg(n);
               salvar(n);
             }}
           >
-            {cfg.pausado ? <Play className="size-4" /> : <Pause className="size-4" />} {cfg.pausado ? 'Retomar o robô' : 'Pausar o robô'}
+            {parado ? <Play className="size-4" /> : <Pause className="size-4" />} {parado ? 'Retomar o robô' : 'Pausar o robô'}
           </Button>
-          <RelatarProblema aba={aba} api={api} />
           {eu.papel === 'admin' && !alvo && <Link href="/olx/admin" className="rounded-md border border-border px-3 py-1.5">Clientes</Link>}
           <form method="post" action="/olx/api/sair">
             <Button size="sm" variant="ghost" type="submit"><LogOut className="size-4" /> Sair</Button>
@@ -562,12 +346,14 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
       )}
       {extensaoVelha && (
         <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>A extensão instalada é a {estado.extensaoVersao}; a atual é a {VERSAO_ATUAL_EXTENSAO}. Baixe de novo na aba Extensão.</span>
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span>
+            {extensaoParada
+              ? `A extensão instalada é a ${estado.extensaoVersao} e não trabalha mais. Baixe a ${VERSAO_ATUAL_EXTENSAO} na aba Extensão.`
+              : `A extensão instalada é a ${estado.extensaoVersao}; a atual é a ${VERSAO_ATUAL_EXTENSAO}. Baixe de novo na aba Extensão.`}
+          </span>
         </p>
       )}
       {(erro || aviso) && <p className={cn('rounded-md p-2 text-sm', erro ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300')}>{erro ?? aviso}</p>}
-
-      <PrimeirosPassos dados={dados} cfg={cfg} irPara={setAba} />
 
       <nav className="flex flex-wrap gap-1 border-b border-border">
         {ABAS.map((a) => (
@@ -591,68 +377,8 @@ export function OlxPainel({ eu, alvo }: { eu: { nome: string; papel: 'cliente' |
           </Button>
         </div>
       )}
+      <Assistente aba={aba} api={api} recados={dados.recados ?? []} atualizar={carregar} diagnostico={diagnostico} irPara={irPara} />
     </main>
-  );
-}
-
-function PrimeirosPassos({ dados, cfg, irPara }: { dados: Dados; cfg: Config; irPara: (a: Aba) => void }) {
-  // Minimizado fica guardado neste navegador, por conta. (Só desenha depois que os dados chegam, já no navegador.)
-  const chave = `olx_passos_min_${dados.cliente.id}`;
-  const [minimizado, setMinimizado] = useState(() => {
-    try {
-      return localStorage.getItem(chave) === '1';
-    } catch {
-      return false;
-    }
-  });
-  function trocar(v: boolean) {
-    setMinimizado(v);
-    try {
-      if (v) localStorage.setItem(chave, '1');
-      else localStorage.removeItem(chave);
-    } catch {}
-  }
-  const passos: { feito: boolean; titulo: string; aba: Aba }[] = [
-    { feito: dados.cliente.extensaoPareada, titulo: `Entrar na extensão do Chrome com este e-mail (${dados.cliente.email})`, aba: 'Extensão' },
-    { feito: cfg.buscas.some((b) => b.ativa), titulo: 'Dizer o que buscar (o produto, o estado, o preço)', aba: 'O que buscar' },
-    { feito: dados.leads.length > 0, titulo: 'Deixar o robô fazer a primeira busca (no ensaio ele só mapeia, não envia)', aba: 'Resultados' },
-    { feito: !cfg.modoSimulado, titulo: 'Conferir o que o ensaio mapeou e ligar o envio', aba: 'Mensagem e horários' },
-    ...(dados.cliente.telegram.disponivel ? [{ feito: dados.cliente.telegram.ligado, titulo: 'Ligar os avisos no Telegram (saber na hora quem respondeu)', aba: 'Minha conta' as Aba }] : []),
-  ];
-  if (passos.every((p) => p.feito)) return null;
-  const feitos = passos.filter((p) => p.feito).length;
-  if (minimizado) {
-    return (
-      <section className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm">
-        <span>
-          <span className="font-medium">Primeiros passos</span> <span className="text-muted-foreground">· {feitos} de {passos.length} feitos</span>
-        </span>
-        <Button size="sm" variant="ghost" onClick={() => trocar(false)}>
-          <ChevronDown className="size-4" /> Mostrar
-        </Button>
-      </section>
-    );
-  }
-  return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="font-medium">
-          Primeiros passos <span className="text-sm font-normal text-muted-foreground">· {feitos} de {passos.length} feitos</span>
-        </h2>
-        <Button size="sm" variant="ghost" onClick={() => trocar(true)}>
-          <ChevronUp className="size-4" /> Minimizar
-        </Button>
-      </div>
-      <ol className="space-y-1.5 text-sm">
-        {passos.map((p, i) => (
-          <li key={i}>
-            <button onClick={() => irPara(p.aba)} className={cn('flex items-center gap-2 text-left', p.feito ? 'text-muted-foreground line-through' : 'hover:underline')}>
-              {p.feito ? <CircleCheck className="size-4 text-emerald-400" /> : <Circle className="size-4" />} {p.titulo}
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
@@ -688,9 +414,9 @@ function baixarPlanilha(lista: Lead[], nome: string, agora: number) {
     if (/^[=+\-@]/.test(t)) t = `'${t}`; // título de anúncio nunca vira fórmula no Excel
     return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
-  const cab = ['enviada_em', 'anuncio', 'preco', 'cidade', 'situacao', 'respondeu_em', 'link_anuncio', 'link_conversa', 'mensagem', 'encontrado_em', 'motivo'];
+  const cab = ['enviada_em', 'anuncio', 'preco', 'cidade', 'situacao', 'respondeu_em', 'resposta', 'link_anuncio', 'link_conversa', 'mensagem', 'encontrado_em', 'motivo'];
   const corpo = lista.map((l) =>
-    [dataHora(l.enviadoEm), l.titulo, l.preco ?? '', l.cidade, situacao(l, agora), dataHora(l.respondeuEm), l.url, l.enviadoEm != null && l.real ? linkConversa(l.id) : '', l.mensagem ?? '', dataHora(l.encontradoEm), l.motivo ?? '']
+    [dataHora(l.enviadoEm), l.titulo, l.preco ?? '', l.cidade, situacao(l, agora), dataHora(l.respondeuEm), l.resposta ? `${l.resposta.autor}: ${l.resposta.texto}` : '', l.url, l.enviadoEm != null && l.real ? linkConversa(l.id) : '', l.mensagem ?? '', dataHora(l.encontradoEm), l.motivo ?? '']
       .map(cel)
       .join(';'),
   );
@@ -782,14 +508,6 @@ function Placar({ dados, buscarAgora }: { dados: Dados; buscarAgora: () => Promi
   );
 }
 
-/** A mensagem que o anúncio pronto vai receber (uma das variações, a mesma a cada atualização da tela). */
-function previaMensagem(l: Lead, cfg: Config, agora: number): string | null {
-  const busca = cfg.buscas.find((b) => b.id === l.buscaId);
-  const sorteio = sorteioFixo(l.id);
-  const tpl = escolherTemplate(busca?.mensagens ?? [], cfg.mensagensPadrao, sorteio);
-  return tpl ? renderizar(tpl, { titulo: l.titulo, cidade: (l.cidade.split(',')[0] ?? '').trim(), preco: l.preco, agora }, sorteio) : null;
-}
-
 function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead: (id: string, s: 'respondeu' | 'descartado' | 'fila') => void; buscarAgora: () => Promise<string> }) {
   const { resumo: r, leads, agora } = dados;
   const conta = useMemo(() => {
@@ -826,11 +544,6 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
           <button type="button" onClick={() => escolher('fila')} className="text-left font-medium text-sky-200 hover:underline">
             Ensaio: {conta.fila} {conta.fila === 1 ? 'anúncio pronto' : 'anúncios prontos'} para receber a mensagem
           </button>
-          <p className={cn(texto, 'mt-1')}>
-            Nada foi enviado. A cada {cfg.monitoramento.buscarACadaMin} minutos o robô refaz as buscas e junta aqui os anúncios que passam nas suas regras, sem abrir o chat de ninguém
-            (para não esperar, use Buscar agora). Confira a lista e a mensagem de cada um. Para começar, abra Mensagem e horários e clique em Enviar: ele manda para eles um por um, no
-            ritmo configurado (até {cfg.ritmo.maxPorDia} por dia), e para os novos que forem aparecendo.
-          </p>
         </div>
       )}
       <Placar dados={dados} buscarAgora={buscarAgora} />
@@ -899,7 +612,7 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
                   </a>
                   {l.mensagem && <div className="mt-1 text-xs text-muted-foreground">“{l.mensagem}”</div>}
                   {l.status === 'fila' && (() => {
-                    const p = previaMensagem(l, cfg, agora);
+                    const p = previaDoLead(l, cfg, agora);
                     return p ? <div className="mt-1 text-xs text-sky-300/80">Vai receber: “{p}”</div> : <div className="mt-1 text-xs text-amber-300">Sem mensagem configurada</div>;
                   })()}
                 </td>
@@ -909,6 +622,11 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
                   <span className={cn('inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs', l.status === 'enviado' && !l.real ? 'bg-sky-500/15 text-sky-300' : COR[l.status])}>{situacao(l, agora)}</span>
                   {!v.porEnvio && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
                   {v.porEnvio && l.status === 'descartado' && l.motivo && <div className="mt-1 text-xs text-muted-foreground">{l.motivo}</div>}
+                  {l.status === 'respondeu' && l.resposta && (
+                    <div className="mt-1 max-w-xs text-xs text-emerald-300/90">
+                      <span className="font-medium">{l.resposta.autor || 'Vendedor'}:</span> “{l.resposta.texto}”
+                    </div>
+                  )}
                 </td>
                 <td className="whitespace-nowrap p-2 text-right">
                   {l.real && l.enviadoEm != null && (
@@ -931,222 +649,6 @@ function Resultados({ dados, mudarLead, buscarAgora }: { dados: Dados; mudarLead
         </Button>
       )}
     </section>
-  );
-}
-
-type Municipios = Record<string, string[]>;
-let municipiosCache: Promise<Municipios> | null = null;
-/** Lista do IBGE (public/olx/municipios.json, 84 KB), baixada uma vez só quando alguém abre o seletor. */
-const carregarMunicipios = () => (municipiosCache ??= fetch('/olx/municipios.json').then((r) => (r.ok ? (r.json() as Promise<Municipios>) : {})));
-const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-
-const NOME_UF = new Map(UFS.map((u) => [u.uf, u.nome]));
-const ORDEM_UF = new Map(UFS.map((u, i) => [u.uf, i]));
-const OPCOES_UF: Opcao[] = UFS.map((u) => ({ valor: u.uf, rotulo: `${u.nome} (${u.uf.toUpperCase()})` }));
-const chaveMun = (uf: string, nome: string) => `${uf}|${nome}`;
-const OPCOES_MARCA: Opcao[] = MARCAS_CARRO.map((x) => ({ valor: x.slug, rotulo: x.nome }));
-const chaveModelo = (marca: string, modelo: string) => `${marca}/${modelo}`;
-
-/** Estados (um ou vários) e, se quiser, municípios desses estados — tudo em listas de marcar. */
-function OndeBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
-  const [lista, setLista] = useState<Municipios | null>(null);
-  useEffect(() => {
-    let vivo = true;
-    carregarMunicipios().then((l) => vivo && setLista(l));
-    return () => {
-      vivo = false;
-    };
-  }, []);
-  const chaveUfs = m.ufs.join(',');
-  const opcoesMun = useMemo(() => {
-    const ufs = chaveUfs ? chaveUfs.split(',') : [];
-    return ufs.flatMap((uf) =>
-      [...(lista?.[uf] ?? [])]
-        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
-        .map((nome) => ({ valor: chaveMun(uf, nome), rotulo: nome, grupo: ufs.length > 1 ? NOME_UF.get(uf) : undefined })),
-    );
-  }, [lista, chaveUfs]);
-
-  const ufsMarcadas = new Set(m.ufs);
-  const munMarcados = new Set(m.municipios.map((x) => chaveMun(x.uf, x.nome)));
-  function trocarUf(uf: string) {
-    if (ufsMarcadas.has(uf)) return mudar({ ufs: m.ufs.filter((x) => x !== uf), municipios: m.municipios.filter((x) => x.uf !== uf) });
-    mudar({ ufs: [...m.ufs, uf].sort((a, b) => (ORDEM_UF.get(a) ?? 99) - (ORDEM_UF.get(b) ?? 99)) });
-  }
-  function trocarMun(chave: string) {
-    const [uf, ...resto] = chave.split('|');
-    const nome = resto.join('|');
-    mudar({ municipios: munMarcados.has(chave) ? m.municipios.filter((x) => chaveMun(x.uf, x.nome) !== chave) : [...m.municipios, { uf, nome }] });
-  }
-
-  const resumoUfs =
-    m.ufs.length === 0
-      ? 'Brasil inteiro (nenhum estado marcado)'
-      : m.ufs.length <= 2
-        ? m.ufs.map((u) => NOME_UF.get(u) ?? u.toUpperCase()).join(' e ')
-        : `${m.ufs.length} estados: ${m.ufs.map((u) => u.toUpperCase()).join(', ')}`;
-  const inteiras = m.municipios.length > 0 ? ufsInteiras(m) : [];
-  const resumoMun =
-    m.municipios.length === 0
-      ? m.ufs.length === 1
-        ? 'Estado inteiro (toque para escolher cidades)'
-        : 'Estados inteiros (toque para escolher cidades)'
-      : `${m.municipios.length} ${m.municipios.length === 1 ? 'município marcado' : 'municípios marcados'}`;
-
-  return (
-    <div className="space-y-3 rounded-md bg-muted/30 p-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Rotulo
-          texto="Estados"
-          info={[
-            'Marque um ou mais estados. Sem nenhum marcado, o robô busca no Brasil inteiro.',
-            'Para buscar só em algumas cidades, abra a lista de municípios ao lado: ela mostra só as cidades dos estados marcados. Estado marcado sem nenhum município é buscado inteiro.',
-          ]}
-        >
-          <ListaMarcar resumo={resumoUfs} opcoes={OPCOES_UF} marcados={ufsMarcadas} alternar={trocarUf} limpar={() => mudar({ ufs: [], municipios: [] })} />
-        </Rotulo>
-        <Rotulo
-          texto="Municípios (opcional)"
-          info={[
-            'A lista mostra só as cidades dos estados marcados. Marque quantas quiser: o robô busca direto em cada uma na OLX.',
-            'Estado marcado sem nenhum município é buscado inteiro. O campo no topo da lista serve só para achar a cidade mais rápido.',
-          ]}
-          dica={inteiras.length > 0 ? `Estado inteiro: ${inteiras.map((u) => u.toUpperCase()).join(', ')}. Nos outros, só os municípios marcados.` : undefined}
-        >
-          <ListaMarcar
-            resumo={resumoMun}
-            opcoes={opcoesMun}
-            marcados={munMarcados}
-            alternar={trocarMun}
-            limpar={() => mudar({ municipios: [] })}
-            filtro="Achar na lista…"
-            bloqueio={m.ufs.length === 0 ? 'Marque o estado primeiro' : !lista ? 'Carregando a lista de municípios…' : null}
-          />
-        </Rotulo>
-      </div>
-      <Chips
-        itens={m.municipios.map((x) => ({ chave: chaveMun(x.uf, x.nome), rotulo: m.ufs.length > 1 ? `${x.nome} (${x.uf.toUpperCase()})` : x.nome }))}
-        tirar={trocarMun}
-      />
-    </div>
-  );
-}
-
-/** Categoria e o que buscar nela: marca e modelo (carros), venda ou aluguel e tipo (imóveis), palavra-chave. */
-function OQueBuscar({ m, mudar }: { m: FiltrosBusca; mudar: (p: Partial<FiltrosBusca>) => void }) {
-  const carros = m.categoria === 'carros';
-  const marcasMarcadas = new Set(m.marcas);
-  const modelosMarcados = new Set(m.modelos.map((x) => chaveModelo(x.marca, x.modelo)));
-  const comLista = m.marcas.map(marcaPorSlug).filter((x): x is NonNullable<typeof x> => x != null && x.modelos.length > 0);
-  const semLista = m.marcas.map(marcaPorSlug).filter((x) => x != null && x.modelos.length === 0).map((x) => x!.nome);
-  const opcoesModelo: Opcao[] = comLista.flatMap((x) => x.modelos.map((o) => ({ valor: chaveModelo(x.slug, o.slug), rotulo: o.nome, grupo: comLista.length > 1 ? x.nome : undefined })));
-
-  function trocarMarca(slug: string) {
-    if (marcasMarcadas.has(slug)) return mudar({ marcas: m.marcas.filter((x) => x !== slug), modelos: m.modelos.filter((x) => x.marca !== slug) });
-    if (m.marcas.length >= MAX_MARCAS) return;
-    mudar({ marcas: [...m.marcas, slug] });
-  }
-  function trocarModelo(chave: string) {
-    const [marca, modelo] = chave.split('/');
-    if (modelosMarcados.has(chave)) return mudar({ modelos: m.modelos.filter((x) => chaveModelo(x.marca, x.modelo) !== chave) });
-    if (m.modelos.length >= MAX_MODELOS) return;
-    mudar({ modelos: [...m.modelos, { marca, modelo }] });
-  }
-  const resumoMarcas =
-    m.marcas.length === 0 ? 'Todas as marcas' : m.marcas.length <= 3 ? m.marcas.map((s) => marcaPorSlug(s)?.nome ?? s).join(', ') : `${m.marcas.length} marcas`;
-  const resumoModelos = m.modelos.length === 0 ? 'Todos os modelos' : `${m.modelos.length} ${m.modelos.length === 1 ? 'modelo marcado' : 'modelos marcados'}`;
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      <Rotulo texto="Categoria">
-        <select className={campo} value={m.categoria} onChange={(e) => mudar({ categoria: e.target.value as CategoriaOlx, marcas: [], modelos: [] })}>
-          {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
-        </select>
-      </Rotulo>
-
-      {carros && (
-        <>
-          <Rotulo
-            texto="Marcas"
-            dica={m.marcas.length >= MAX_MARCAS ? `Limite de ${MAX_MARCAS} marcas por busca.` : undefined}
-            info={[
-              'Marque uma ou mais marcas. Sem nenhuma marcada, vale qualquer marca.',
-              'Para escolher modelos, abra a lista de modelos ao lado: ela mostra só os modelos das marcas marcadas. Marca marcada sem nenhum modelo é buscada inteira.',
-            ]}
-          >
-            <ListaMarcar resumo={resumoMarcas} opcoes={OPCOES_MARCA} marcados={marcasMarcadas} alternar={trocarMarca} limpar={() => mudar({ marcas: [], modelos: [] })} filtro="Achar a marca…" />
-          </Rotulo>
-          <Rotulo
-            texto="Modelos (opcional)"
-            dica={
-              m.modelos.length >= MAX_MODELOS
-                ? `Limite de ${MAX_MODELOS} modelos por busca.`
-                : semLista.length > 0
-                  ? `${semLista.join(', ')}: sem lista de modelos aqui; vai a marca inteira. Para um modelo, escreva em Palavra-chave.`
-                  : undefined
-            }
-            info={[
-              'A lista mostra os modelos das marcas marcadas. Marque quantos quiser; marca sem nenhum modelo marcado é buscada inteira.',
-              'Cada modelo é uma busca à parte na OLX, em cada lugar. Muitos modelos com muitos lugares fazem o robô revezar entre as rodadas, então ele demora mais para passar por todos.',
-            ]}
-          >
-            <ListaMarcar
-              resumo={resumoModelos}
-              opcoes={opcoesModelo}
-              marcados={modelosMarcados}
-              alternar={trocarModelo}
-              limpar={() => mudar({ modelos: [] })}
-              filtro="Achar o modelo…"
-              bloqueio={m.marcas.length === 0 ? 'Marque a marca primeiro' : comLista.length === 0 ? 'Sem lista de modelos para essa marca' : null}
-            />
-          </Rotulo>
-          {m.modelos.length > 0 && (
-            <div className="sm:col-span-3">
-              <Chips
-                itens={m.modelos.map((x) => ({ chave: chaveModelo(x.marca, x.modelo), rotulo: `${marcaPorSlug(x.marca)?.nome ?? x.marca} ${marcaPorSlug(x.marca)?.modelos.find((o) => o.slug === x.modelo)?.nome ?? x.modelo}` }))}
-                tirar={trocarModelo}
-              />
-            </div>
-          )}
-        </>
-      )}
-
-      {m.categoria === 'imoveis' && (
-        <>
-          <Rotulo texto="Negócio">
-            <div className="flex gap-1">
-              {(Object.keys(NEGOCIOS) as (keyof typeof NEGOCIOS)[]).map((n) => (
-                <button key={n} onClick={() => mudar({ negocio: n })} className={cn('h-9 flex-1 rounded-md border text-sm', m.negocio === n ? 'border-foreground bg-foreground text-background' : 'border-border')}>
-                  {NEGOCIOS[n]}
-                </button>
-              ))}
-            </div>
-          </Rotulo>
-          <Rotulo texto="Tipo">
-            <select className={campo} value={m.tipoImovel} onChange={(e) => mudar({ tipoImovel: e.target.value as FiltrosBusca['tipoImovel'] })}>
-              {Object.entries(TIPOS_IMOVEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </Rotulo>
-        </>
-      )}
-
-      <Rotulo
-        texto={m.categoria === 'todas' ? 'O que buscar' : 'Palavra-chave (opcional)'}
-        dica={
-          m.categoria === 'todas'
-            ? m.termo.trim()
-              ? 'O que você digitaria na busca da OLX.'
-              : 'Em todas as categorias, escreva o produto (ex.: celular, computador…): sem isso a busca traz de tudo.'
-            : m.categoria === 'imoveis'
-              ? 'Ex.: frente mar, piscina, nome do bairro.'
-              : carros && m.marcas.length > 1
-                ? 'Vale para todas as marcas marcadas. Ex.: 4x4, diesel, automático.'
-                : 'Ex.: 4x4, diesel, automático.'
-        }
-      >
-        <input className={campo} value={m.termo} onChange={(e) => mudar({ termo: e.target.value })} />
-      </Rotulo>
-    </div>
   );
 }
 
@@ -1310,7 +812,7 @@ function Buscas({ cfg, mexer }: { cfg: Config; mexer: (f: (c: Config) => Config)
               <Variacoes
                 valor={b.mensagens}
                 minimo={0}
-                exemplo={m?.categoria === 'imoveis' ? EXEMPLO.imoveis : m?.categoria === 'todas' ? EXEMPLO.produto : EXEMPLO.carros}
+                exemplo={exemploDaCategoria(m?.categoria)}
                 onChange={(v) => editar(i, (x) => ({ ...x, mensagens: v }))}
                 vazio={<p className="text-xs text-muted-foreground">Esta busca usa a mensagem padrão, que fica na aba Mensagem e horários.</p>}
               />
@@ -1380,30 +882,26 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
           Use {'{titulo}'}, {'{cidade}'} e {'{preco}'} para puxar os dados do anúncio e [Olá|Oi|Bom dia] para o robô sortear uma das palavras. “Bom dia” vira “Boa tarde” depois
           do meio-dia, sozinho. Mensagem curta e sem link responde mais e chama menos atenção.
         </p>
-        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={EXEMPLO.carros} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
+        <Variacoes valor={cfg.mensagensPadrao.length > 0 ? cfg.mensagensPadrao : ['']} minimo={1} exemplo={exemploDaCategoria(cfg.buscas.find((b) => b.ativa && b.montada)?.montada?.categoria)} onChange={(v) => mexer((c) => ({ ...c, mensagensPadrao: v }))} />
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="font-medium">Dias e horários de envio</h2>
-        <p className={texto}>
-          O robô só trabalha em horário de gente: entre {HORA_HUMANA_INICIO}h e {HORA_HUMANA_FIM}h (Brasília), nos dias marcados. Fora disso ele não busca, não envia e não olha o chat; o que aparecer
-          fica para o dia seguinte. Dá para encurtar a janela, mas não passar dela.
-        </p>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Rotulo texto="Começa às">
             <select className={campo} value={r.horaInicio} onChange={(e) => setR({ horaInicio: Number(e.target.value) })}>
-              {horas(HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1).map((h) => <option key={h} value={h}>{h}h</option>)}
+              {horas(HORA_MIN, Math.min(HORA_MAX - 1, r.horaFim - 1)).map((h) => <option key={h} value={h}>{h}h</option>)}
             </select>
           </Rotulo>
           <Rotulo texto="Para às">
             <select className={campo} value={r.horaFim} onChange={(e) => setR({ horaFim: Number(e.target.value) })}>
-              {horas(HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM).map((h) => <option key={h} value={h}>{h}h</option>)}
+              {horas(Math.max(HORA_MIN + 1, r.horaInicio + 1), HORA_MAX).map((h) => <option key={h} value={h}>{h}h</option>)}
             </select>
           </Rotulo>
-          <Rotulo texto="Máx. por dia"><Numero valor={r.maxPorDia} onChange={(n) => setR({ maxPorDia: n ?? 0 })} min={0} max={60} /></Rotulo>
-          <Rotulo texto="Máx. por hora"><Numero valor={r.maxPorHora} onChange={(n) => setR({ maxPorHora: n ?? 0 })} min={0} max={12} /></Rotulo>
-          <Rotulo texto="Intervalo mín. (s)"><Numero valor={r.intervaloMinSeg} onChange={(n) => setR({ intervaloMinSeg: n ?? 240 })} min={30} /></Rotulo>
-          <Rotulo texto="Intervalo máx. (s)"><Numero valor={r.intervaloMaxSeg} onChange={(n) => setR({ intervaloMaxSeg: n ?? 900 })} min={30} /></Rotulo>
+          <Rotulo texto="Máx. por dia"><Numero valor={r.maxPorDia} onChange={(n) => setR({ maxPorDia: n ?? 0 })} min={0} max={MAX_POR_DIA} /></Rotulo>
+          <Rotulo texto="Máx. por hora"><Numero valor={r.maxPorHora} onChange={(n) => setR({ maxPorHora: n ?? 0 })} min={0} max={MAX_POR_HORA} /></Rotulo>
+          <Rotulo texto="Intervalo mín. (s)"><Numero valor={r.intervaloMinSeg} onChange={(n) => setR({ intervaloMinSeg: n ?? 240 })} min={INTERVALO_MIN_SEG} /></Rotulo>
+          <Rotulo texto="Intervalo máx. (s)"><Numero valor={r.intervaloMaxSeg} onChange={(n) => setR({ intervaloMaxSeg: n ?? 900 })} min={INTERVALO_MIN_SEG} /></Rotulo>
         </div>
         <div className="flex flex-wrap gap-3 text-sm">
           {DIAS.map((d, i) => (
@@ -1428,11 +926,6 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 
       <div className={cn('space-y-2 rounded-lg border p-4', cfg.modoSimulado ? 'border-sky-500/40' : 'border-red-500/50')}>
         <h2 className="font-medium">Modo de envio</h2>
-        <p className={texto}>
-          No ensaio o robô busca e filtra e só mapeia: junta em Resultados, como “Prontos para enviar”, os anúncios que passam nas suas regras, sem abrir o chat de ninguém. Hoje são{' '}
-          {prontos}. Confira a lista, descarte o que não quiser e clique em Enviar: a partir daí ele manda para eles um por um, no ritmo acima, e para os novos que forem aparecendo.
-          Se voltar para o ensaio, os envios param na hora.
-        </p>
         <div className="flex flex-wrap gap-2">
           <Button variant={cfg.modoSimulado ? 'default' : 'outline'} onClick={() => trocarModo(true)}>Ensaio (mapeia, não envia)</Button>
           <Button variant={!cfg.modoSimulado ? 'destructive' : 'outline'} onClick={() => trocarModo(false)}>Enviar</Button>
@@ -1443,39 +936,12 @@ function MensagemRitmo({ cfg, prontos, mexer, salvarAgora }: { cfg: Config; pron
 }
 
 /** O zip para carregar no modo do desenvolvedor: o único caminho até a loja aprovar, depois a alternativa. */
-function InstalacaoManual({ email }: { email: string }) {
-  return (
-    <>
-      <a href={ARQUIVO_EXTENSAO} download className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
-        <Download className="size-4" /> Baixar a extensão (versão {VERSAO_ATUAL_EXTENSAO})
-      </a>
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-        <li className="text-justify hyphens-auto">
-          Abra o arquivo baixado (no Mac, dois cliques no .zip, na pasta Downloads): sai uma pasta <strong>prospeccao-olx</strong>. Mova essa pasta para um lugar que você não vá
-          apagar, como Documentos.
-        </li>
-        <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>, no canto de cima.</li>
-        <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <strong>prospeccao-olx</strong>.</li>
-        <li className="text-justify hyphens-auto">
-          Recarregue esta página no mesmo Chrome: a extensão entra sozinha nesta conta ({email}) e o aviso amarelo some em até 1 minuto. Se não entrar, clique no ícone dela na barra
-          (peça de quebra-cabeça) e entre com o mesmo e-mail e a senha deste painel.
-        </li>
-        <li>Entre na sua conta da OLX nesse mesmo Chrome.</li>
-      </ol>
-    </>
-  );
-}
-
 function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
   const { estado, cliente } = dados;
+  const antiga = estado.extensaoVersao != null && versaoMenor(estado.extensaoVersao, VERSAO_ATUAL_EXTENSAO) ? estado.extensaoVersao : null;
   return (
     <section className="max-w-3xl space-y-4 rounded-lg border border-border p-4">
       <h2 className="font-medium">Extensão do Chrome</h2>
-      <p className={texto}>
-        Quem trabalha na OLX é a extensão, dentro do seu Chrome, com a sua conta da OLX já logada. Eu não peço nem guardo a sua senha da OLX. A cada tarefa a extensão abre uma
-        janela pequena por trás, sem tirar você do que está fazendo, digita no ritmo de uma pessoa, mostra uma faixa azul com o botão Parar e fecha a janela no fim. Das 7h às 17h o
-        Chrome precisa ficar aberto (pode ficar minimizado) e o computador ligado. Se a OLX bloquear ou pedir verificação, a extensão para sozinha e avisa: essa parte é sua.
-      </p>
       {LOJA_EXTENSAO ? (
         <>
           <a href={LOJA_EXTENSAO} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background">
@@ -1489,22 +955,33 @@ function Extensao({ dados, viva }: { dados: Dados; viva: boolean }) {
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Instalação manual, sem a loja</summary>
             <div className="mt-3 space-y-3">
-              <InstalacaoManual email={cliente.email} />
+              <InstalarExtensao email={cliente.email} antiga={antiga} />
             </div>
           </details>
         </>
       ) : (
-        <InstalacaoManual email={cliente.email} />
+        <InstalarExtensao email={cliente.email} antiga={antiga} />
       )}
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">No celular Android (Vivaldi)</summary>
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5">
+          <li>Instale o <strong>Vivaldi</strong> pela Play Store.</li>
+          <li>No menu do Vivaldi, ligue <strong>Versão para computador</strong> (Desktop site).</li>
+          <li>Abra este painel no Vivaldi, baixe a extensão e extraia o .zip no app Arquivos: sai a pasta <strong>prospeccao-olx</strong>.</li>
+          <li>
+            Abra <code className="rounded bg-muted px-1">vivaldi://extensions</code>, ligue o <strong>Modo do desenvolvedor</strong>, toque em <strong>Carregar sem compactação</strong> e
+            escolha a pasta <strong>prospeccao-olx</strong>.
+          </li>
+          <li>Recarregue este painel no Vivaldi. Se a extensão não entrar sozinha, toque no ícone dela e entre com o e-mail e a senha deste painel.</li>
+          <li>Entre na sua conta da OLX no Vivaldi.</li>
+          <li>Deixe o celular na tomada, com o Vivaldi aberto na tela e sem economia de bateria para ele.</li>
+        </ol>
+      </details>
       <div className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-3">
         <div>Pareada: <strong>{cliente.extensaoPareada ? 'sim' : 'ainda não'}</strong></div>
         <div>Última conversa: <strong>{estado.extensaoVistaEm ? quando(estado.extensaoVistaEm) : 'nunca'}</strong> {viva && <span className="text-emerald-300">(ligada)</span>}</div>
         <div>Versão instalada: <strong>{estado.extensaoVersao ?? '—'}</strong></div>
       </div>
-      <p className={texto}>
-        Cada conta tem um robô só, para a OLX não ver a mesma conta mandando mensagem de dois lugares. Para trocar de Chrome, entre pelo ícone da extensão no Chrome novo: o anterior
-        desliga sozinho.
-      </p>
     </section>
   );
 }
@@ -1593,7 +1070,7 @@ function Conta({ dados, proprio, api, recarregar }: { dados: Dados; proprio: boo
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-medium">Trocar a senha</h3>
           <Rotulo texto="Senha atual"><input className={campo} type="password" autoComplete="current-password" value={atual} onChange={(e) => setAtual(e.target.value)} /></Rotulo>
-          <Rotulo texto="Senha nova (8 caracteres ou mais)"><input className={campo} type="password" autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} /></Rotulo>
+          <Rotulo texto={`Senha nova (${MIN_SENHA} caracteres ou mais)`}><input className={campo} type="password" autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} /></Rotulo>
           <Button onClick={trocar} disabled={!atual || nova.length < 8}><Save className="size-4" /> Trocar</Button>
           {msg && <p className={cn('text-sm', msg.ok ? 'text-emerald-300' : 'text-red-300')}>{msg.t}</p>}
         </div>

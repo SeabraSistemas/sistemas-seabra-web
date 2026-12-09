@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { NovoRecado, Recado } from '@/lib/olx/recados';
 import type { NovoRelato, Relato, StatusRelato, TipoRelato } from '@/lib/olx/relatos';
 import type { ChaveDoc, Cliente } from '@/lib/olx/tipos';
 
@@ -51,6 +52,11 @@ export interface Repo {
   imagemRelato(id: string): Promise<string | null>;
   marcarRelato(id: string, status: StatusRelato, agora: number): Promise<boolean>;
   contarRelatosDesde(clienteId: string, desde: number): Promise<number>;
+  /** Recados do administrador para o cliente (recados.ts). Sem cliente, os de todos. Mais novos primeiro. */
+  criarRecado(r: NovoRecado): Promise<string>;
+  listarRecados(clienteId: string | null, limite: number): Promise<Recado[]>;
+  /** Marca como lidos os que o cliente ainda não abriu. Devolve quantos. */
+  marcarRecadosLidos(clienteId: string, agora: number): Promise<number>;
 }
 
 // ── memória (testes) ──────────────────────────────────────────────────────────────────────────────
@@ -145,6 +151,24 @@ export class RepoMemoria implements Repo {
   }
   async contarRelatosDesde(clienteId: string, desde: number) {
     return this.relatos.filter((r) => r.clienteId === clienteId && r.criadoEm >= desde).length;
+  }
+  recados: Recado[] = [];
+  async criarRecado(r: NovoRecado) {
+    const id = `m${this.recados.length + 1}`;
+    this.recados.push({ ...r, id, lidoEm: null });
+    return id;
+  }
+  async listarRecados(clienteId: string | null, limite: number) {
+    return this.recados
+      .filter((r) => clienteId == null || r.clienteId === clienteId)
+      .sort((a, b) => b.criadoEm - a.criadoEm)
+      .slice(0, limite)
+      .map((r) => ({ ...r }));
+  }
+  async marcarRecadosLidos(clienteId: string, agora: number) {
+    const abertos = this.recados.filter((r) => r.clienteId === clienteId && r.lidoEm == null);
+    for (const r of abertos) r.lidoEm = agora;
+    return abertos.length;
   }
 }
 
@@ -340,5 +364,40 @@ export class RepoSupabase implements Repo {
       .gte('criado_em', new Date(desde).toISOString());
     if (error) throw new Error(`olx_relatos: ${error.message}`);
     return count ?? 0;
+  }
+  async criarRecado(r: NovoRecado) {
+    const { data, error } = await this.db
+      .from('olx_recados')
+      .insert({ cliente_id: r.clienteId, criado_em: new Date(r.criadoEm).toISOString(), texto: r.texto, relato_id: r.relatoId, sobre: r.sobre })
+      .select('id')
+      .single();
+    if (error) throw new Error(`olx_recados: ${error.message}`);
+    return (data as { id: string }).id;
+  }
+  async listarRecados(clienteId: string | null, limite: number) {
+    let q = this.db.from('olx_recados').select('id, cliente_id, criado_em, texto, relato_id, sobre, lido_em');
+    if (clienteId != null) q = q.eq('cliente_id', clienteId);
+    const { data, error } = await q.order('criado_em', { ascending: false }).limit(limite);
+    if (error) throw new Error(`olx_recados: ${error.message}`);
+    type Linha = { id: string; cliente_id: string; criado_em: string; texto: string; relato_id: string | null; sobre: string | null; lido_em: string | null };
+    return (data as Linha[]).map((l) => ({
+      id: l.id,
+      clienteId: l.cliente_id,
+      criadoEm: Date.parse(l.criado_em),
+      texto: l.texto,
+      relatoId: l.relato_id,
+      sobre: l.sobre,
+      lidoEm: l.lido_em ? Date.parse(l.lido_em) : null,
+    }));
+  }
+  async marcarRecadosLidos(clienteId: string, agora: number) {
+    const { data, error } = await this.db
+      .from('olx_recados')
+      .update({ lido_em: new Date(agora).toISOString() })
+      .eq('cliente_id', clienteId)
+      .is('lido_em', null)
+      .select('id');
+    if (error) throw new Error(`olx_recados: ${error.message}`);
+    return Array.isArray(data) ? data.length : 0;
   }
 }

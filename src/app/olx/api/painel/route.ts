@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { contexto, falha, SEM_CACHE } from '@/lib/olx/acesso';
-import { lerConfig, lerEstadoRobo, lerLeads } from '@/lib/olx/armazem';
+import { lerConfig, lerEstadoRobo, lerLeads, repo } from '@/lib/olx/armazem';
+import { RECADOS_NO_PAINEL } from '@/lib/olx/recados';
 import { resumo } from '@/lib/olx/funil';
 import { foraDoExpediente } from '@/lib/olx/ritmo';
 import { botOuNada, linkLigacao } from '@/lib/olx/telegram';
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   try {
     const { dono } = ctx;
     const agora = Date.now();
-    const [config, estado, leads, bot] = await Promise.all([lerConfig(dono.id), lerEstadoRobo(dono.id), lerLeads(dono.id), botOuNada()]);
+    const [config, estado, leads, bot, recados] = await Promise.all([lerConfig(dono.id), lerEstadoRobo(dono.id), lerLeads(dono.id), botOuNada(), repo().listarRecados(dono.id, RECADOS_NO_PAINEL)]);
     // Todo anúncio que recebeu mensagem vai inteiro (a lista de enviados é o histórico do cliente);
     // do resto (fila, ignorados, erros), só os 600 mais recentes.
     const comEnvio = leads.filter((l) => l.enviadoEm != null);
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
         estado,
         leads: [...comEnvio, ...semEnvio],
         resumo: resumo(leads),
+        recados,
         /** null = o robô pode trabalhar agora; senão, por que está parado (horário, dia). */
         expediente: foraDoExpediente(agora, config.ritmo),
         agora,

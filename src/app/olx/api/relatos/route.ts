@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { contexto, falha, SEM_CACHE } from '@/lib/olx/acesso';
 import { lerConfig, lerEstadoRobo, repo } from '@/lib/olx/armazem';
 import { lerRelato, MAX_RELATOS_DIA } from '@/lib/olx/relatos';
-import { avisar, avisoRelato } from '@/lib/olx/telegram';
+import { diagnosticar, textoDiagnostico } from '@/lib/olx/diagnostico';
+import { avisar, avisoRelato, botOuNada } from '@/lib/olx/telegram';
+import { assinaturaValida } from '@/lib/olx/tipos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,9 +27,19 @@ export async function POST(request: Request) {
     if ((await repo().contarRelatosDesde(dono.id, agora - 86_400_000)) >= MAX_RELATOS_DIA) {
       return NextResponse.json({ erro: 'Já recebi muitos relatos seus hoje. Me chame direto que eu olho.' }, { status: 429, headers: SEM_CACHE });
     }
-    const [config, estado] = await Promise.all([lerConfig(dono.id), lerEstadoRobo(dono.id)]);
+    const [config, estado, bot] = await Promise.all([lerConfig(dono.id), lerEstadoRobo(dono.id), botOuNada()]);
+    const diagnostico = diagnosticar({
+      papel: dono.papel,
+      assinaturaValida: assinaturaValida(dono, agora),
+      extensaoPareada: dono.extTokenHash != null,
+      telegram: { disponivel: bot != null, ligado: dono.telegramChatId != null },
+      config,
+      estado,
+      agora,
+    });
     const contextoFinal: Record<string, string> = {
       ...lido.contexto,
+      diagnostico: textoDiagnostico(diagnostico).slice(0, 600),
       modo: config.pausado ? 'pausado' : config.modoSimulado ? 'ensaio (só mapeia)' : 'enviando',
       extensao: dono.extTokenHash ? `conectada, versão ${estado.extensaoVersao ?? '?'}` : 'não conectada',
       extensaoVista: quando(estado.extensaoVistaEm),

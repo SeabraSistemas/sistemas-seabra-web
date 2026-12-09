@@ -1,5 +1,6 @@
 import { CATEGORIAS, MAX_MARCAS, MAX_MODELOS, montarUrlsBusca, slugValido, ufsInteiras, ufValida } from '@/lib/olx/busca-url';
-import { configPadrao, HORA_HUMANA_FIM, HORA_HUMANA_INICIO, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
+import { MARCAS_CAMINHAO } from '@/lib/olx/catalogo-marcas';
+import { configPadrao, TELAS_CONFIGURACAO, TELAS_INICIO, HORA_MAX, HORA_MIN, REGRAS_VAZIAS, type Busca, type CategoriaOlx, type Config, type FiltrosBusca, type ModeloCarro, type Municipio, type Regras, type Ritmo } from '@/lib/olx/tipos';
 
 /**
  * Tudo que vem do painel passa por aqui antes de valer: tipos forçados, limites sensatos e só endereços
@@ -60,11 +61,15 @@ function filtros(v: unknown): FiltrosBusca | null {
   const ufs = [...new Set([...brutas.map(ufValida), ...municipios.map((m) => m.uf)].filter((u): u is string => u != null))];
   // Documento antigo tinha `marca` e `modelo` (um de cada); hoje são listas. Modelo só vale com a marca dele marcada.
   const marcasBrutas = Array.isArray(o.marcas) ? o.marcas : o.marca != null ? [o.marca] : [];
-  const marcas = categoria === 'carros' ? [...new Set(marcasBrutas.map(slugValido).filter((m): m is string => m != null))].slice(0, MAX_MARCAS) : [];
+  // Carros e motos: a marca vai no endereço. Caminhões: só as marcas que o filtro do título conhece.
+  const comMarca = categoria === 'carros' || categoria === 'motos' || categoria === 'caminhoes';
+  const marcas = comMarca
+    ? [...new Set(marcasBrutas.map(slugValido).filter((m): m is string => m != null && (categoria !== 'caminhoes' || MARCAS_CAMINHAO.some((x) => x.slug === m))))].slice(0, MAX_MARCAS)
+    : [];
   const modelosBrutos = Array.isArray(o.modelos) ? o.modelos.map(obj) : o.marca != null && o.modelo != null ? [{ marca: o.marca, modelo: o.modelo }] : [];
   const modelos = modelosBrutos
     .map((m) => ({ marca: slugValido(m.marca), modelo: slugValido(m.modelo) }))
-    .filter((m): m is ModeloCarro => m.marca != null && m.modelo != null && marcas.includes(m.marca))
+    .filter((m): m is ModeloCarro => categoria === 'carros' && m.marca != null && m.modelo != null && marcas.includes(m.marca))
     .filter((m, i, a) => a.findIndex((x) => x.marca === m.marca && x.modelo === m.modelo) === i)
     .slice(0, MAX_MODELOS);
   return {
@@ -109,21 +114,51 @@ function busca(v: unknown, i: number): Busca | null {
   };
 }
 
+/** Tetos do ritmo (03/12/2026, a pedido do Felipe: até 200 por dia). O intervalo mínimo de 2 min continua. */
+export const MAX_POR_DIA = 200;
+export const MAX_POR_HORA = 25;
+export const INTERVALO_MIN_SEG = 120;
+
+/**
+ * Os três ritmos da configuração guiada. Cada um cabe no dia de 7h às 17h (10 h): a média do intervalo sorteado deixa
+ * chegar ao teto do dia, e o teto da hora fica acima do que o intervalo permite (só segura rajada).
+ */
+export const RITMOS_PRONTOS = [
+  { rotulo: 'Devagar', maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
+  { rotulo: 'Normal', maxPorDia: 100, maxPorHora: 14, intervaloMinSeg: 150, intervaloMaxSeg: 390 },
+  { rotulo: 'Rápido', maxPorDia: 200, maxPorHora: 25, intervaloMinSeg: INTERVALO_MIN_SEG, intervaloMaxSeg: 160 },
+] as const;
+
+/**
+ * Sem o campo (config de antes de 03/12/2026), a configuração guiada ainda não foi feita. Sem `acompanhadoEm` (antes
+ * das telas da busca, do ensaio e do envio), quem já tinha terminado a configuração não volta para elas.
+ */
+function inicio(v: unknown): Config['inicio'] {
+  const o = obj(v);
+  const data = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : null);
+  const concluidoEm = data(o.concluidoEm);
+  const acompanhadoEm = concluidoEm == null ? null : 'acompanhadoEm' in o ? data(o.acompanhadoEm) : concluidoEm;
+  const passo = Math.round(num(o.passo, 0, 0, TELAS_INICIO - 1));
+  // As telas depois da configuração só existem com ela terminada.
+  return { passo: concluidoEm == null ? Math.min(passo, TELAS_CONFIGURACAO - 1) : passo, concluidoEm, acompanhadoEm };
+}
+
 function ritmo(v: unknown): Ritmo {
   const p = configPadrao().ritmo;
   const o = obj(v);
   const dias = (Array.isArray(o.diasSemana) ? o.diasSemana : p.diasSemana).filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6);
-  // Horário de gente: a janela do cliente fica sempre dentro de 7h–17h (ver tipos.ts).
-  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_HUMANA_INICIO, HORA_HUMANA_FIM - 1));
-  const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_HUMANA_INICIO + 1, HORA_HUMANA_FIM));
-  const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, 30, 7200));
-  const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, 30, 7200));
+  // A janela do cliente fica sempre dentro do dia (0h–24h, ver tipos.ts).
+  const horaInicio = Math.round(num(o.horaInicio, p.horaInicio, HORA_MIN, HORA_MAX - 1));
+  const horaFim = Math.round(num(o.horaFim, p.horaFim, HORA_MIN + 1, HORA_MAX));
+  // Intervalo nunca abaixo de 2 min (houve cliente em 50/dia a cada 30 s antes deste piso).
+  const a = Math.round(num(o.intervaloMinSeg, p.intervaloMinSeg, INTERVALO_MIN_SEG, 7200));
+  const b = Math.round(num(o.intervaloMaxSeg, p.intervaloMaxSeg, INTERVALO_MIN_SEG, 7200));
   return {
     horaInicio: Math.min(horaInicio, horaFim - 1),
     horaFim,
     diasSemana: [...new Set(dias)].sort(),
-    maxPorDia: Math.round(num(o.maxPorDia, p.maxPorDia, 0, 60)),
-    maxPorHora: Math.round(num(o.maxPorHora, p.maxPorHora, 0, 12)),
+    maxPorDia: Math.round(num(o.maxPorDia, p.maxPorDia, 0, MAX_POR_DIA)),
+    maxPorHora: Math.round(num(o.maxPorHora, p.maxPorHora, 0, MAX_POR_HORA)),
     intervaloMinSeg: Math.min(a, b),
     intervaloMaxSeg: Math.max(a, b),
   };
@@ -156,5 +191,6 @@ export function normalizarConfig(raw: unknown): Config {
       verificarACadaMin: Math.round(num(m.verificarACadaMin, p.monitoramento.verificarACadaMin, 10, 720)),
       buscarACadaMin: Math.round(num(m.buscarACadaMin, p.monitoramento.buscarACadaMin, 15, 1440)),
     },
+    inicio: inicio(o.inicio),
   };
 }

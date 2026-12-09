@@ -90,14 +90,16 @@ export interface Busca {
 }
 
 /**
- * Horário de gente: o robô nunca trabalha (busca, envia ou olha o chat) antes das 7h nem a partir das 17h
- * de Brasília, seja qual for a configuração do cliente. Dentro disso, cada cliente pode estreitar a janela.
+ * Horário de Brasília. Cliente novo começa em 7h–17h; cada um escolhe a janela que quiser dentro do dia
+ * inteiro (0h–24h).
  */
-export const HORA_HUMANA_INICIO = 7;
-export const HORA_HUMANA_FIM = 17;
+export const HORA_PADRAO_INICIO = 7;
+export const HORA_PADRAO_FIM = 17;
+export const HORA_MIN = 0;
+export const HORA_MAX = 24;
 
 export interface Ritmo {
-  /** Hora local (Brasília) em que o robô começa / para de trabalhar (dentro de 7h–17h). */
+  /** Hora local (Brasília) em que o robô começa / para de trabalhar (dentro de 0h–24h). */
   horaInicio: number;
   horaFim: number;
   /** 0 = domingo … 6 = sábado. */
@@ -124,7 +126,21 @@ export interface Config {
     /** De quanto em quanto tempo cada busca é relida. */
     buscarACadaMin: number;
   };
+  /**
+   * Configuração guiada do primeiro acesso: a tela em que a pessoa parou (0 a TELAS_INICIO - 1), quando terminou as
+   * telas da configuração (enquanto não termina, o robô não trabalha: a busca pode estar pela metade) e quando
+   * terminou as telas que acompanham a primeira busca, o ensaio e o primeiro envio (até lá o painel volta para elas).
+   */
+  inicio: { passo: number; concluidoEm: number | null; acompanhadoEm: number | null };
 }
+
+/** Quantas telas tem a configuração guiada. */
+export const TELAS_INICIO = 10;
+/** As primeiras telas montam a busca; o robô só trabalha depois delas. As outras acompanham a busca, o ensaio e o envio. */
+export const TELAS_CONFIGURACAO = 7;
+
+/** Senha do cliente: 6 caracteres ou mais (o administrador pode escolher uma simples para quem é próximo). */
+export const MIN_SENHA = 6;
 
 export type StatusLead = 'fila' | 'enviado' | 'respondeu' | 'descartado' | 'ignorado' | 'erro';
 
@@ -146,6 +162,10 @@ export interface Lead {
   tentativas: number;
   /** Enviado de verdade (false = só simulado). */
   real: boolean;
+  /** O que o robô leu como resposta do vendedor (quem e o quê), para conferir no painel. */
+  resposta?: { autor: string; texto: string } | null;
+  /** Voltou para "enviado" para o robô ler de novo; se a resposta se confirmar, não avisa outra vez. */
+  reconferir?: boolean;
 }
 
 export type SessaoOlx = 'ok' | 'expirada' | 'verificacao' | 'desconhecida';
@@ -173,7 +193,12 @@ export interface EstadoRobo {
   extensaoVersao: string | null;
   /** Placar da última rodada de cada busca (por id): o painel mostra ao cliente o quanto o robô leu. */
   leituras: Record<string, LeituraBusca>;
+  /** Envios que falharam em seguida (zera quando um sai). Com 3 ou mais, o robô espera uma hora entre as tentativas. */
+  falhasEnvio?: { seguidas: number; motivo: string; em: number } | null;
 }
+
+/** Com tantas falhas de envio seguidas o defeito é da página ou da extensão, não do anúncio: o robô desacelera e avisa. */
+export const FALHAS_ENVIO_SEGUIDAS = 3;
 
 /** Uma rodada de busca somada página a página (a extensão manda cada página lida separada). */
 export interface LeituraBusca {
@@ -185,6 +210,10 @@ export interface LeituraBusca {
   lidos: number;
   /** Cards que a leitura não entendeu (sem link ou sem título). */
   ilegiveis: number;
+  /** Cards da vitrine "Você pode gostar de…" (fora da busca): ignorados, só contados. */
+  sugestoes: number;
+  /** Até 3 cards que a leitura não entendeu, como vieram (endereço sem parâmetros, tamanho, começo do texto). */
+  amostrasIlegiveis?: string[];
   /** De outra cidade que a OLX misturou na página: nem entram na lista. */
   foraDoLugar: number;
   /** Já estavam na lista de rodadas anteriores. */
@@ -216,8 +245,9 @@ export function configPadrao(): Config {
     modoSimulado: true,
     buscas: [],
     mensagensPadrao: ['[Olá|Oi|Bom dia], tudo bem? Vi seu anúncio do {titulo} em {cidade}. [Ainda está disponível?|Continua à venda?]'],
-    ritmo: { horaInicio: HORA_HUMANA_INICIO, horaFim: HORA_HUMANA_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 },
+    ritmo: { horaInicio: HORA_PADRAO_INICIO, horaFim: HORA_PADRAO_FIM, diasSemana: [1, 2, 3, 4, 5, 6], maxPorDia: 50, maxPorHora: 8, intervaloMinSeg: 240, intervaloMaxSeg: 720 },
     monitoramento: { diasMonitorar: 7, verificarACadaMin: 30, buscarACadaMin: 60 },
+    inicio: { passo: 0, concluidoEm: null, acompanhadoEm: null },
   };
 }
 

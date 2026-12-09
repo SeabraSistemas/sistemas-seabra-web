@@ -5,17 +5,26 @@ import { caminhoMunicipio, cidadesDaPagina, descreverBusca, filtrosVazios, monta
 import { versaoMenor } from '@/lib/olx/extensao';
 import { decidirPonte, PONTE_OUTRA_ATIVA_MS } from '@/lib/olx/ponte';
 import { lerRelato, MAX_IMAGEM_RELATO } from '@/lib/olx/relatos';
-import { avisoRelato } from '@/lib/olx/telegram';
+import { avisoRecado, avisoRelato } from '@/lib/olx/telegram';
+import { lerRecado, naoLidos, sobreRelato } from '@/lib/olx/recados';
 import { RepoMemoria } from '@/lib/olx/repo';
 import { assinarSessao, avaliarBloqueio, lerSessao } from '@/lib/olx/sessao';
-import { normalizarConfig, urlDeBuscaValida } from '@/lib/olx/config';
+import { INTERVALO_MIN_SEG, MAX_POR_DIA, MAX_POR_HORA, normalizarConfig, RITMOS_PRONTOS, urlDeBuscaValida } from '@/lib/olx/config';
 import { buscasComRegrasNovas, expirarSemResposta, podarLeads, reavaliarComRegrasNovas, resumo } from '@/lib/olx/funil';
 import { extrairAno, idAnuncio, parseCard, parseDataAnuncio, parseKm, parsePreco } from '@/lib/olx/leitura';
-import { ajustarSaudacao, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
+import { ajustarSaudacao, cidadeParaMensagem, escolherTemplate, renderizar, sorteioFixo, variaveisDesconhecidas } from '@/lib/olx/mensagem';
 import { foraDoExpediente, janela, podeEnviar, podarEnvios, sortearIntervaloMs } from '@/lib/olx/ritmo';
-import { assinaturaValida, configPadrao, estadoRoboVazio, REGRAS_VAZIAS, type Anuncio, type Lead } from '@/lib/olx/tipos';
-import { detectarResposta } from '@/lib/olx/resposta';
-import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, proximaTarefa } from '@/lib/olx/tarefa';
+import { assinaturaValida, configPadrao, estadoRoboVazio, FALHAS_ENVIO_SEGUIDAS, REGRAS_VAZIAS, TELAS_CONFIGURACAO, TELAS_INICIO, type Anuncio, type Lead } from '@/lib/olx/tipos';
+import { acharResposta, detectarResposta, type FalaDoChat } from '@/lib/olx/resposta';
+import { marcarPresenca, soltarPausa } from '@/lib/olx/pausa';
+import { BUSCAR_AGORA_MIN_MS, buscasParaAgora, chatsDaVez, intervaloDoChatMs, MAX_CHATS_RODADA, proximaTarefa as tarefaBruta } from '@/lib/olx/tarefa';
+import { diagnosticar, problemasDaVigia, resumirDiagnostico, textoDiagnostico, type EntradaDiagnostico } from '@/lib/olx/diagnostico';
+import { compararVigia } from '@/lib/olx/vigia';
+import { VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO } from '@/lib/olx/extensao';
+import { MARCAS_MOTO, tituloDasMarcas } from '@/lib/olx/catalogo-marcas';
+
+/** Nos testes do robô a configuração guiada já terminou; o teste próprio dela usa `tarefaBruta`. */
+const proximaTarefa: typeof tarefaBruta = (cfg, ...resto) => tarefaBruta(cfg.inicio.concluidoEm == null ? { ...cfg, inicio: { passo: TELAS_INICIO - 1, concluidoEm: 1, acompanhadoEm: 1 } } : cfg, ...resto);
 
 // 27/11/2026 (sexta) 15:00 em Brasília = 18:00 UTC
 const AGORA = Date.UTC(2026, 10, 27, 18, 0, 0);
@@ -80,19 +89,23 @@ test('mensagem: variáveis, opções sorteadas e variáveis erradas', () => {
 });
 
 test('ritmo: janela, dias, tetos e intervalo', () => {
-  const r = configPadrao().ritmo; // 7h–17h, seg–sáb, 15/dia, 4/hora
+  const r = { ...configPadrao().ritmo, maxPorDia: 15, maxPorHora: 4, intervaloMinSeg: 240, intervaloMaxSeg: 900 }; // 7h–17h, seg–sáb
   assert.deepEqual(podeEnviar(AGORA, r, [], 0), { ok: true, motivo: null });
   assert.match(podeEnviar(Date.UTC(2026, 10, 27, 9, 59), r, [], 0).motivo!, /horário/, '06:59 de Brasília');
   assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 10, 0), r, [], 0).ok, true, '07:00 já pode');
   assert.match(podeEnviar(Date.UTC(2026, 10, 27, 20, 0), r, [], 0).motivo!, /horário/, '17:00 já é fora');
   assert.match(podeEnviar(Date.UTC(2026, 10, 29, 18, 0), r, [], 0).motivo!, /dia de trabalho/, 'domingo');
-  // A configuração nunca passa do horário de gente, nem gravada torta nem montada à mão
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 21, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /7h às 17h/, '18:00 com janela 0h–24h');
-  assert.match(podeEnviar(Date.UTC(2026, 10, 27, 8, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).motivo!, /horário/, '05:00 com janela 0h–24h');
-  assert.deepEqual(janela({ ...r, horaInicio: 3, horaFim: 23 }), { inicio: 7, fim: 17 });
+  // Janela livre dentro do dia (0h–24h); fora do dia ela é cortada, nem gravada torta nem montada à mão
+  assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 21, 0), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).ok, true, '18:00 com janela 0h–24h');
+  assert.equal(podeEnviar(Date.UTC(2026, 10, 27, 5, 30), { ...r, horaInicio: 0, horaFim: 24 }, [], 0).ok, true, '02:30 com janela 0h–24h');
+  assert.match(podeEnviar(Date.UTC(2026, 10, 28, 2, 0), { ...r, horaInicio: 0, horaFim: 23 }, [], 0).motivo!, /0h às 23h/, '23:00 com janela 0h–23h');
+  assert.deepEqual(janela({ ...r, horaInicio: -3, horaFim: 30 }), { inicio: 0, fim: 24 });
   assert.deepEqual(janela({ ...r, horaInicio: 9, horaFim: 12 }), { inicio: 9, fim: 12 }, 'estreitar pode');
+  assert.deepEqual(normalizarConfig({}).ritmo.horaInicio, 7, 'cliente novo começa às 7h');
   const n = normalizarConfig({ ritmo: { horaInicio: 5, horaFim: 22 } }).ritmo;
-  assert.deepEqual([n.horaInicio, n.horaFim], [7, 17], 'gravar 5h–22h vira 7h–17h');
+  assert.deepEqual([n.horaInicio, n.horaFim], [5, 22], 'gravar 5h–22h fica 5h–22h');
+  const t = normalizarConfig({ ritmo: { horaInicio: -2, horaFim: 99 } }).ritmo;
+  assert.deepEqual([t.horaInicio, t.horaFim], [0, 24], 'fora do dia vira 0h–24h');
   assert.equal(foraDoExpediente(AGORA, r), null);
   assert.match(podeEnviar(AGORA, r, [AGORA - 50 * 60_000, AGORA - 40 * 60_000, AGORA - 30 * 60_000, AGORA - 20 * 60_000], 0).motivo!, /hora/);
   const dia = Array.from({ length: 15 }, (_, i) => Date.UTC(2026, 10, 27, 12, i)); // 09:00… do mesmo dia
@@ -151,7 +164,7 @@ test('config: só endereço da OLX, limites aplicados e modo simulado sempre lig
   assert.equal(c.buscas[0].regras.kmMax, 0);
   assert.notEqual(c.buscas[0].id, c.buscas[1].id, 'ids repetidos são separados');
   assert.ok(c.ritmo.horaInicio < c.ritmo.horaFim);
-  assert.equal(c.ritmo.maxPorDia, 60);
+  assert.equal(c.ritmo.maxPorDia, MAX_POR_DIA);
   assert.ok(c.ritmo.intervaloMinSeg <= c.ritmo.intervaloMaxSeg);
 });
 
@@ -187,6 +200,17 @@ test('resposta: reconhece a fala da outra pessoa pelo formato autor/horário/tex
   assert.equal(detectarResposta('', MSG), false);
   assert.equal(detectarResposta('Você\n09:12\nOlá\nEnviada\nHoje, 29 de novembro de 2026', MSG), false, 'status e cabeçalho de dia não são resposta');
   assert.equal(detectarResposta('Super Auto\n09:40\nBom dia! Está sim.', MSG), true);
+
+  // Conversa com histórico (01/12/2026): o robô mandou de novo para o anúncio do teste de 30/11. A resposta antiga
+  // fica ABAIXO da mensagem nova no texto e não conta; só a fala da outra pessoa acima dela é resposta.
+  const NOVA = 'Oi, tudo bem? Melhora o preço?';
+  const antiga = `Felipe Leal\nFelipe Leal\n14:53\nSim, ainda está disponível.\n${NOSSA}\n${CARTAO}`;
+  const reenvio = `${TOPO}\nHoje\nVocê\n15:58\n${NOVA}\nEnviada\n30 de novembro de 2026\n${antiga}`;
+  assert.equal(detectarResposta(reenvio, NOVA), false, 'resposta antiga, de antes da mensagem do robô, não é resposta');
+  assert.equal(detectarResposta(`${TOPO}\nFelipe Leal\n16:10\nFaço por 420.\n${reenvio.slice(TOPO.length + 1)}`, NOVA), true, 'resposta nova, acima da mensagem do robô');
+  // o cliente escreveu à mão depois do robô: a resposta entre as duas ainda conta
+  const manual = `${TOPO}\nVocê\n16:20\nPosso buscar amanhã?\nFelipe Leal\n16:10\nFaço por 420.\nVocê\n15:58\n${NOVA}\n${antiga}`;
+  assert.equal(detectarResposta(manual, NOVA), true);
 });
 
 test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', () => {
@@ -216,14 +240,17 @@ test('tarefa: prioridade envio > monitor > busca, ritmo respeitado e pausas', ()
     assert.match(t.texto, / em Joinville\./, '{cidade} sem o bairro');
   }
 
-  // fora do horário de gente o robô não faz NADA: nem busca, nem envio, nem olhar o chat
+  // fora do horário escolhido (aqui o padrão, 7h–17h) o robô não faz NADA: nem busca, nem envio, nem olhar o chat
   const enviado = lead({ id: '222222', status: 'enviado', real: true });
   const noite = Date.UTC(2026, 10, 27, 23, 30); // 20:30 de Brasília
   for (const quando of [noite, Date.UTC(2026, 10, 27, 20, 0) /* 17:00 */, Date.UTC(2026, 10, 27, 9, 30) /* 06:30 */]) {
-    const t2 = proximaTarefa({ ...cfg, ritmo: { ...cfg.ritmo, horaInicio: 0, horaFim: 24 } }, [fila, enviado], est, quando);
+    const t2 = proximaTarefa(cfg, [fila, enviado], est, quando);
     assert.equal(t2.tipo, 'nada');
     if (t2.tipo === 'nada') assert.match(t2.motivo, /horário/);
   }
+  // com a janela 0h–24h ele trabalha à noite
+  const t24 = proximaTarefa({ ...cfg, ritmo: { ...cfg.ritmo, horaInicio: 0, horaFim: 24 } }, [fila, enviado], est, noite);
+  assert.ok(!(t24.tipo === 'nada' && /horário/.test(t24.motivo)), '20:30 com janela 0h–24h');
   assert.equal(proximaTarefa(cfg, [fila, enviado], est, Date.UTC(2026, 10, 29, 18, 0)).tipo, 'nada', 'domingo não está nos dias');
 
   // dentro do horário, sem poder enviar ainda (intervalo): cai para a busca vencida
@@ -255,10 +282,15 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.equal((await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000')], AGORA)).novos, 0, 'não repete anúncio');
   assert.equal((await a.lerEstadoRobo(C)).ultimaBuscaEm.b1, AGORA);
   // placar da rodada: as duas páginas vieram juntas (mesma rodada) e somam
-  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1 });
-  // rodada seguinte (mais de 5 min depois) recomeça o placar; card sem título não entra
-  await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), { url: 'https://sc.olx.com.br/x', texto: '' }], AGORA + 60 * 60_000);
-  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0 });
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA, porPagina: [3, 1], lidos: 4, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 1, novos: 3, prontos: 1, amostrasIlegiveis: [] });
+  // rodada seguinte (mais de 5 min depois) recomeça o placar; card sem título não entra; a vitrine
+  // "Você pode gostar de…" (link /vi/<número>, de outro estado e preço) não vira anúncio nem conta como ilegível
+  const sugestao = { url: 'https://www.olx.com.br/vi/1557155578?lis=listing_x', texto: 'Vara de pesca para molinete Starmex Carbon\nFrete grátis\nR$ 190\n30/11/2026, 8:15\nTaubaté - SP' };
+  assert.equal(ap.ehSugestaoDaOlx(sugestao.url), true);
+  assert.equal(ap.ehSugestaoDaOlx('https://sc.olx.com.br/florianopolis-e-regiao/esportes-e-lazer/esportes-aquaticos/vara-pescar-1553182149'), false);
+  await ap.aplicarBusca(C, 'b1', [card('1000001', '100.000'), { url: 'https://sc.olx.com.br/x', texto: '' }, sugestao], AGORA + 60 * 60_000);
+  assert.deepEqual((await a.lerEstadoRobo(C)).leituras.b1, { em: AGORA + 60 * 60_000, porPagina: [1], lidos: 1, ilegiveis: 1, sugestoes: 1, foraDoLugar: 0, jaConhecidos: 1, novos: 0, prontos: 0, amostrasIlegiveis: ['sc.olx.com.br/x | 0 car. | '] });
+  assert.ok(!(await a.lerLeads(C)).some((l) => l.id === '1557155578'), 'sugestão da OLX não entra na lista');
   assert.deepEqual(await a.lerLeads('c_outro'), [], 'o funil é de cada cliente');
   assert.equal((await ap.aplicarBusca('c_outro', 'b1', [card('1000009', '1')], AGORA)).novos, 0, 'busca de outro cliente não existe para este');
 
@@ -282,6 +314,19 @@ test('aplicar: busca vira fila/ignorado, ensaio não gasta teto real, resposta m
   assert.deepEqual([m.respondeu[0].url, m.respondeu[0].preco], ['https://sc.olx.com.br/a/carro-teste-1000001', 100000], 'o aviso leva o link e o preço');
   l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
   assert.equal(l.status, 'respondeu');
+  assert.deepEqual(l.resposta, { autor: 'Super Auto', texto: 'Pode vir ver sim' }, 'guarda quem respondeu e o quê');
+  assert.equal(m.respondeu[0].resposta, 'Pode vir ver sim');
+
+  // Reconferida: volta a "enviado"; a resposta que se confirma não avisa de novo, a que some fica aguardando.
+  await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, status: 'enviado' as const, reconferir: true } : x)), resultado: null }));
+  const m2 = await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: '', falas: [{ lado: 'outro', autor: 'Super Auto', hora: '09:40', texto: 'Pode vir ver sim' }, { lado: 'eu', autor: 'Você', hora: '09:12', texto: MSG }] }], AGORA + 7_200_000);
+  assert.equal(m2.respondeu.length, 0, 'já tinha sido avisado');
+  l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.deepEqual([l.status, l.reconferir, l.respondeuEm], ['respondeu', undefined, AGORA + 3_600_000], 'mantém a hora da primeira resposta');
+  await a.atualizarLeads(C, (ls) => ({ leads: ls.map((x) => (x.id === '1000001' ? { ...x, status: 'enviado' as const, reconferir: true } : x)), resultado: null }));
+  await ap.aplicarMonitor(C, [{ leadId: '1000001', texto: '', falas: [{ lado: 'eu', autor: 'Admin', hora: '09:40', texto: 'Sou corretor' }, { lado: 'eu', autor: 'Você', hora: '09:12', texto: MSG }] }], AGORA + 7_200_000);
+  l = (await a.lerLeads(C)).find((x) => x.id === '1000001')!;
+  assert.deepEqual([l.status, l.reconferir, l.respondeuEm, l.resposta], ['enviado', undefined, null, null], 'só a conta falou: continua aguardando');
 
   await ap.aplicarAlerta(C, 'A OLX bloqueou o acesso', AGORA);
   assert.ok((await a.lerEstadoRobo(C)).pausadoAte >= AGORA + 6 * 3_600_000);
@@ -404,6 +449,13 @@ test('contas: cliente entra com a senha dele; bloqueado não entra; administrado
   const trocou = await contas.trocarSenha((await repo.clientePorId(cliente.id))!, senha, 'nova-senha-123');
   assert.equal(trocou.ok, true);
   assert.equal((await repo.clientePorId(cliente.id))!.geracao, 2, 'troca de senha derruba as sessões');
+
+  // O administrador escolhe a senha (6 ou mais) para quem é próximo; vazio continua sorteando.
+  await assert.rejects(contas.redefinirSenha((await repo.clientePorId(cliente.id))!, '12345'), /de 6 a 200/);
+  assert.equal(await contas.redefinirSenha((await repo.clientePorId(cliente.id))!, '123456'), '123456');
+  assert.equal((await contas.autenticar('corretor@exemplo.com', '123456', '5.5.5.5', AGORA)).ok, true);
+  assert.equal((await repo.clientePorId(cliente.id))!.geracao, 3, 'senha escolhida também derruba as sessões');
+  assert.equal((await contas.trocarSenha((await repo.clientePorId(cliente.id))!, '123456', 'nova-senha-123')).ok, true);
 
   await contas.editarCliente((await repo.clientePorId(cliente.id))!, { ativo: false });
   assert.equal((await contas.autenticar('corretor@exemplo.com', 'nova-senha-123', '3.3.3.3', AGORA)).ok, false, 'bloqueado não entra');
@@ -547,7 +599,7 @@ test('busca nova: marca e modelo, ano e km na OLX, vários estados, municípios 
   assert.deepEqual(imovel.regras.cidades, ['Joinville', 'Curitiba']);
   assert.deepEqual([imovel.regras.anoMin, imovel.regras.kmMax], [null, null]);
   assert.deepEqual(imovel.urls, ['https://www.olx.com.br/imoveis/venda/apartamentos/estado-sc/joinville?sf=1', 'https://www.olx.com.br/imoveis/venda/apartamentos/estado-pr/curitiba?sf=1']);
-  assert.deepEqual([moto.montada?.marcas, moto.montada?.modelos], [[], []]);
+  assert.deepEqual([moto.montada?.marcas, moto.montada?.modelos], [['honda'], []], 'moto tem marca (desde 03/12/2026), sem modelo');
 
   // tarefa: página 1 de cada lugar antes da página 2
   const cfg = { ...configPadrao(), buscas: [{ ...imovel, maxPaginas: 2 }] };
@@ -827,4 +879,493 @@ test('buscar agora: só as buscas ligadas, e não a que acabou de ser lida', () 
   const t = proximaTarefa(cfg, [], { ...estadoRoboVazio(), ultimaBuscaEm: r.ultimaBuscaEm }, agora);
   assert.equal(t.tipo, 'buscar');
   if (t.tipo === 'buscar') assert.equal(t.buscaId, 'b1', 'a liberada é lida na próxima conversa da extensão');
+});
+
+test('pausa automática: sai quando a extensão sobe de versão ou quando o cliente retoma', () => {
+  const agora = Date.UTC(2026, 11, 2, 16, 43);
+  const pausado = { ...estadoRoboVazio(), sessao: 'verificacao' as const, pausadoAte: agora + 45 * 60_000, ultimoErro: 'A OLX respondeu "captcha na página" — pausei por 6 horas.', extensaoVersao: '0.3.2' };
+  const subiu = marcarPresenca(pausado, '0.3.4', agora);
+  assert.equal(subiu.pausadoAte, 0);
+  assert.equal(subiu.ultimoErro, null);
+  assert.equal(subiu.sessao, 'desconhecida');
+  assert.equal(subiu.extensaoVersao, '0.3.4');
+  assert.equal(subiu.extensaoVistaEm, agora);
+  const t = proximaTarefa(configPadrao(), [], subiu, agora);
+  assert.ok(!(t.tipo === 'nada' && t.motivo.startsWith('pausa automática')), 'a tarefa já não para na pausa');
+
+  const mesma = marcarPresenca({ ...pausado, extensaoVersao: '0.3.4' }, '0.3.4', agora);
+  assert.equal(mesma.pausadoAte, pausado.pausadoAte, 'mesma versão: a pausa fica');
+  assert.equal(marcarPresenca(pausado, null, agora).pausadoAte, pausado.pausadoAte, 'sem versão no pedido: a pausa fica');
+  assert.equal(marcarPresenca({ ...pausado, extensaoVersao: null }, '0.3.4', agora).pausadoAte, pausado.pausadoAte, 'primeira vez vista: a pausa fica');
+
+  const retomado = soltarPausa({ ...pausado, sessao: 'expirada' });
+  assert.equal(retomado.pausadoAte, 0);
+  assert.equal(retomado.sessao, 'expirada', 'só a verificação vira "não conferido"');
+});
+
+test('recados: o admin escreve, o cliente vê o número dos não lidos e ao abrir eles somem', async () => {
+  assert.deepEqual(lerRecado({ clienteId: 'c1', texto: '  Oi\r\nTudo certo  ' }), { clienteId: 'c1', texto: 'Oi\nTudo certo', relatoId: null });
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: '   ' }));
+  assert.ok('erro' in lerRecado({ texto: 'oi' }));
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: 'x'.repeat(4001) }));
+  assert.ok('erro' in lerRecado({ clienteId: 'c1', texto: 'oi', relatoId: 'nao-e-uuid' }));
+
+  const dia = Date.UTC(2026, 11, 2, 15, 0); // 12h em Brasília
+  assert.equal(sobreRelato({ tipo: 'bug', criadoEm: dia, texto: 'O robô  não\nliga' }), 'Seu bug de 02/12: “O robô não liga”');
+  assert.equal(sobreRelato({ tipo: 'melhoria', criadoEm: dia, texto: '' }), 'Sua melhoria de 02/12 (só o print)');
+  assert.ok(sobreRelato({ tipo: 'bug', criadoEm: dia, texto: 'a'.repeat(300) }).endsWith('…”'));
+
+  const repo = new RepoMemoria();
+  await repo.criarRecado({ clienteId: 'c1', criadoEm: dia, texto: 'primeiro', relatoId: null, sobre: null });
+  await repo.criarRecado({ clienteId: 'c1', criadoEm: dia + 60_000, texto: 'segundo', relatoId: null, sobre: null });
+  await repo.criarRecado({ clienteId: 'c2', criadoEm: dia, texto: 'de outro', relatoId: null, sobre: null });
+  const doC1 = await repo.listarRecados('c1', 30);
+  assert.deepEqual(doC1.map((r) => r.texto), ['segundo', 'primeiro'], 'mais novo primeiro, só do cliente');
+  assert.equal(naoLidos(doC1), 2);
+  assert.equal(await repo.marcarRecadosLidos('c1', dia + 120_000), 2);
+  assert.equal(naoLidos(await repo.listarRecados('c1', 30)), 0);
+  assert.equal(naoLidos(await repo.listarRecados('c2', 30)), 1, 'o do outro cliente continua não lido');
+  assert.equal(await repo.marcarRecadosLidos('c1', dia + 180_000), 0);
+
+  const a = avisoRecado({ nome: 'Invest <Cartas>' }, 'Tirei a <pausa>', 'Seu bug de 02/12: “x”', 'https://www.sistemaseabra.com.br/olx');
+  assert.ok(a.texto.includes('Tirei a &lt;pausa&gt;') && a.texto.includes('Invest &lt;Cartas&gt;'));
+  assert.equal(a.botoes[0][0].url, 'https://www.sistemaseabra.com.br/olx');
+  assert.equal(avisoRecado({ nome: 'X' }, 'oi', null, 'http://localhost:3000/olx').botoes.length, 0);
+});
+
+test('configuração guiada: o robô só trabalha depois dela, o progresso volta normalizado e o teto do ritmo vale', () => {
+  const agora = new Date('2026-12-03T10:00:00-03:00').getTime(); // quinta, 10h: dentro do horário
+  const cfg = normalizarConfig({ buscas: [{ id: 'b1', nome: 'B1', url: 'https://www.olx.com.br/estado-sc?q=hilux' }] });
+  assert.deepEqual(cfg.inicio, { passo: 0, concluidoEm: null, acompanhadoEm: null }, 'config de antes de 03/12 começa a configuração guiada');
+  const t = tarefaBruta(cfg, [], estadoRoboVazio(), agora);
+  assert.ok(t.tipo === 'nada' && t.motivo.startsWith('configuração inicial'));
+  // O robô trabalha já nas telas da busca, do ensaio e do envio (acompanhadoEm ainda vazio).
+  assert.equal(tarefaBruta({ ...cfg, inicio: { passo: 7, concluidoEm: agora, acompanhadoEm: null } }, [], estadoRoboVazio(), agora).tipo, 'buscar');
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 'ontem' } }).inicio, { passo: TELAS_CONFIGURACAO - 1, concluidoEm: null, acompanhadoEm: null }, 'sem a configuração feita, não passa da tela do resumo');
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 99, concluidoEm: 1764770000000, acompanhadoEm: null } }).inicio, { passo: TELAS_INICIO - 1, concluidoEm: 1764770000000, acompanhadoEm: null });
+  assert.deepEqual(
+    normalizarConfig({ inicio: { passo: 3.4, concluidoEm: 1764770000000 } }).inicio,
+    { passo: 3, concluidoEm: 1764770000000, acompanhadoEm: 1764770000000 },
+    'quem terminou antes das telas da busca, do ensaio e do envio não volta para elas',
+  );
+  assert.deepEqual(normalizarConfig({ inicio: { passo: 8, concluidoEm: 1764770000000, acompanhadoEm: 'x' } }).inicio, { passo: 8, concluidoEm: 1764770000000, acompanhadoEm: null });
+  const r = normalizarConfig({ ritmo: { maxPorDia: 500, maxPorHora: 60, intervaloMinSeg: 30, intervaloMaxSeg: 30 } }).ritmo;
+  assert.deepEqual([r.maxPorDia, r.maxPorHora, r.intervaloMinSeg, r.intervaloMaxSeg], [MAX_POR_DIA, MAX_POR_HORA, INTERVALO_MIN_SEG, INTERVALO_MIN_SEG]);
+  // Os três ritmos da tela (50, 100, 200): dentro dos tetos e alcançáveis no dia de 7h às 17h pelo intervalo médio
+  assert.deepEqual(RITMOS_PRONTOS.map((x) => x.maxPorDia), [50, 100, 200]);
+  for (const x of RITMOS_PRONTOS) {
+    assert.deepEqual(normalizarConfig({ ritmo: x }).ritmo.maxPorDia, x.maxPorDia, x.rotulo);
+    const media = (x.intervaloMinSeg + x.intervaloMaxSeg) / 2;
+    assert.ok((10 * 3600) / media >= x.maxPorDia, `${x.rotulo}: o intervalo deixa chegar a ${x.maxPorDia}`);
+    assert.ok(3600 / media <= x.maxPorHora + 8, `${x.rotulo}: teto da hora perto do ritmo`);
+  }
+  assert.ok(RITMOS_PRONTOS.some((x) => x.maxPorDia === configPadrao().ritmo.maxPorDia), 'conta nova já vem num dos três');
+});
+
+/** Conta trabalhando direito na sexta 27/11 às 15h: configurada, extensão viva, OLX logada, busca lida há pouco. */
+function contaSaudavel(o: { agora?: number; minSemSinal?: number } = {}): EntradaDiagnostico {
+  const agora = o.agora ?? AGORA;
+  const config = {
+    ...configPadrao(),
+    modoSimulado: false,
+    inicio: { passo: TELAS_INICIO - 1, concluidoEm: agora - 24 * H, acompanhadoEm: agora - 24 * H },
+    buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }],
+  };
+  const estado = {
+    ...estadoRoboVazio(),
+    sessao: 'ok' as const,
+    extensaoVistaEm: agora - (o.minSemSinal ?? 1) * 60_000,
+    extensaoVersao: VERSAO_ATUAL_EXTENSAO,
+    ultimaBuscaEm: { b1: agora - 20 * 60_000 },
+    leituras: { b1: { em: agora - 20 * 60_000, porPagina: [50], lidos: 50, ilegiveis: 0, sugestoes: 0, foraDoLugar: 0, jaConhecidos: 0, novos: 0, prontos: 0 } },
+  };
+  return { papel: 'cliente', assinaturaValida: true, extensaoPareada: true, telegram: { disponivel: true, ligado: true }, config, estado, agora };
+}
+
+test('diagnóstico: conta saudável dá tudo certo; cada defeito aparece com o que fazer e para onde ir', () => {
+  const base = contaSaudavel();
+  assert.deepEqual(resumirDiagnostico(diagnosticar(base)), { nivel: 'ok', problemas: [] });
+  assert.equal(textoDiagnostico(diagnosticar(base)), 'Tudo certo');
+  const achar = (e: EntradaDiagnostico, id: string) => diagnosticar(e).find((i) => i.id === id);
+
+  const calada = achar(contaSaudavel({ minSemSinal: 120 }), 'sinal');
+  assert.equal(calada?.nivel, 'erro');
+  assert.match(calada!.titulo, /sem sinal há 2 h/);
+  assert.equal(calada?.ir, 'Extensão');
+  assert.equal(achar(contaSaudavel({ minSemSinal: 4 }), 'sinal')?.nivel, 'ok', 'até 5 min sem sinal é normal');
+
+  const deslogada = achar({ ...base, estado: { ...base.estado, sessao: 'expirada' } }, 'olx');
+  assert.deepEqual([deslogada?.nivel, deslogada?.ir], ['erro', 'olx']);
+  assert.equal(achar({ ...base, estado: { ...base.estado, extensaoVersao: '0.3.2' } }, 'versao')?.nivel, 'erro');
+  const sem = diagnosticar({ ...base, extensaoPareada: false });
+  assert.equal(sem.find((i) => i.id === 'extensao')?.nivel, 'erro');
+  assert.equal(sem.find((i) => i.id === 'sinal'), undefined, 'sem extensão, não fala de sinal');
+  assert.equal(achar({ ...base, config: { ...base.config, modoSimulado: true } }, 'envio')?.nivel, 'aviso');
+  assert.match(achar({ ...base, config: { ...base.config, inicio: { passo: 2, concluidoEm: null, acompanhadoEm: null } } }, 'configuracao')!.detalhe!, /tela 3 de 10/);
+  assert.equal(achar({ ...base, papel: 'admin', config: { ...base.config, inicio: { passo: 0, concluidoEm: null, acompanhadoEm: null } } }, 'configuracao'), undefined, 'admin não passa pela configuração');
+  assert.equal(achar({ ...base, estado: { ...base.estado, pausadoAte: AGORA + H } }, 'pausa')?.nivel, 'erro');
+  assert.equal(achar({ ...base, config: { ...base.config, buscas: [] } }, 'buscas')?.nivel, 'erro');
+  assert.equal(achar({ ...base, config: { ...base.config, mensagensPadrao: ['Oi {nome_errado}'] } }, 'mensagem')?.nivel, 'erro');
+  assert.equal(achar({ ...base, telegram: { disponivel: true, ligado: false } }, 'telegram')?.nivel, 'aviso');
+  assert.equal(achar({ ...base, telegram: { disponivel: false, ligado: false } }, 'telegram'), undefined, 'sem bot, nem fala de Telegram');
+  const parada = { ...base, estado: { ...base.estado, ultimaBuscaEm: { b1: AGORA - 4 * H } } };
+  assert.equal(achar(parada, 'buscas')?.nivel, 'aviso', 'busca sem rodar há mais de 3 rodadas no horário');
+  assert.deepEqual(resumirDiagnostico(diagnosticar({ ...base, estado: { ...base.estado, sessao: 'expirada' }, config: { ...base.config, modoSimulado: true } })).problemas, ['OLX deslogada', 'Em ensaio: só mapeia, não envia'], 'erros antes dos avisos');
+});
+
+test('vigia: só avisa o que para o robô, no horário, depois de 30 min calado; avisa uma vez e quando volta', () => {
+  assert.deepEqual(problemasDaVigia(contaSaudavel()), {});
+  assert.deepEqual(problemasDaVigia(contaSaudavel({ minSemSinal: 10 })), {}, 'Chrome reiniciando não vira aviso');
+  assert.deepEqual(Object.keys(problemasDaVigia(contaSaudavel({ minSemSinal: 45 })) ?? {}), ['sinal']);
+  const base = contaSaudavel({ minSemSinal: 45 });
+  assert.equal(problemasDaVigia({ ...base, agora: AGORA + 5 * H, estado: { ...base.estado, extensaoVistaEm: AGORA + 5 * H - 45 * 60_000 } }), null, '20h: fora do horário, nada a dizer');
+  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, pausado: true } }), null, 'pausado pelo cliente');
+  assert.equal(problemasDaVigia({ ...base, config: { ...base.config, inicio: { passo: 1, concluidoEm: null, acompanhadoEm: null } } }), null, 'ainda na configuração');
+  assert.equal(problemasDaVigia({ ...base, assinaturaValida: false }), null);
+  assert.deepEqual(problemasDaVigia({ ...contaSaudavel(), config: { ...contaSaudavel().config, modoSimulado: true } }), {}, 'ensaio não é parada');
+
+  let r = compararVigia({}, { c1: { sinal: 'Extensão sem sinal há 45 min' }, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: ['Extensão sem sinal há 45 min'], voltou: false }]);
+  r = compararVigia(r.avisados, { c1: { sinal: 'Extensão sem sinal há 50 min' }, c2: {} });
+  assert.deepEqual(r.mudancas, [], 'o mesmo problema não é avisado de novo');
+  r = compararVigia(r.avisados, { c1: null, c2: {} });
+  assert.deepEqual([r.mudancas, Object.keys(r.avisados)], [[], ['c1']], 'fora do horário: guarda o que estava, sem aviso');
+  r = compararVigia(r.avisados, { c1: { sinal: 'x', olx: 'OLX deslogada' }, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: ['OLX deslogada'], voltou: false }]);
+  r = compararVigia(r.avisados, { c1: {}, c2: {} });
+  assert.deepEqual(r.mudancas, [{ clienteId: 'c1', novos: [], voltou: true }]);
+  assert.deepEqual(r.avisados, {});
+});
+
+test('vigia: rodada de 5 em 5 min manda ao admin no Telegram, com o botão do painel do cliente', async () => {
+  process.env.OLX_SESSION_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres!!';
+  delete process.env.OLX_TELEGRAM_TOKEN;
+  const a = await import('@/lib/olx/armazem');
+  const tg = await import('@/lib/olx/telegram');
+  const contas = await import('@/lib/olx/contas');
+  const { vigiar } = await import('@/lib/olx/vigia');
+  const repo = new RepoMemoria();
+  a.usarRepo(repo);
+  tg.esquecerBot();
+  const enviados: Record<string, unknown>[] = [];
+  const fetchOriginal = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const metodo = String(url).split('/').pop() as string;
+    if (metodo === 'sendMessage') enviados.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+    if (metodo === 'getMe') return new Response(JSON.stringify({ ok: true, result: { username: 'seabra_teste_bot', is_bot: true } }));
+    return new Response(JSON.stringify({ ok: true, result: true }));
+  }) as typeof fetch;
+  try {
+    await tg.configurarBot(`123456:${'a'.repeat(35)}`, 'https://www.sistemaseabra.com.br', AGORA);
+    const adm = (await contas.criarCliente({ nome: 'Felipe', email: 'adm@exemplo.com', ativoAte: null, notas: '' }, AGORA)).cliente;
+    await repo.salvarCliente({ ...adm, papel: 'admin' });
+    await repo.definirTelegram(adm.id, '999', 'Felipe');
+    const cli = (await contas.criarCliente({ nome: 'Corretor', email: 'cli@exemplo.com', ativoAte: null, notas: '' }, AGORA)).cliente;
+    await repo.salvarCliente({ ...cli, extTokenHash: 'h' });
+    const saudavel = contaSaudavel({ minSemSinal: 45 });
+    await a.gravarConfig(cli.id, saudavel.config);
+    await a.atualizarEstado(cli.id, () => saudavel.estado);
+
+    await vigiar('https://www.sistemaseabra.com.br', AGORA);
+    assert.equal(enviados.length, 1);
+    assert.equal(enviados[0].chat_id, '999', 'vai para o admin, não para o cliente');
+    assert.match(String(enviados[0].text), /Corretor<\/b>: o robô parou\n• Extensão sem sinal há 45 min/);
+    assert.match(JSON.stringify(enviados[0].reply_markup), /olx\?c=/);
+
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 60_000);
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 6 * 60_000);
+    assert.equal(enviados.length, 1, 'de 5 em 5 min, e o mesmo problema uma vez só');
+
+    await a.atualizarEstado(cli.id, (e) => ({ ...e, extensaoVistaEm: AGORA + 11 * 60_000 }));
+    await vigiar('https://www.sistemaseabra.com.br', AGORA + 12 * 60_000);
+    assert.equal(enviados.length, 2);
+    assert.match(String(enviados[1].text), /voltou a trabalhar/);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    tg.esquecerBot();
+    a.usarRepo(null);
+  }
+});
+
+test('marcas de moto no endereço e de caminhão no título (conferidos na OLX em 03/12/2026)', () => {
+  // motos: as 147 marcas do filtro da OLX; o nome vira o caminho, e L'Aquila perde o apóstrofo
+  assert.equal(MARCAS_MOTO.length, 147);
+  const slugs = new Set(MARCAS_MOTO.map((m) => m.slug));
+  for (const s of ['honda', 'yamaha', 'harley-davidson', 'royal-enfield', 'cfmoto', 'mv-agusta', 'moto-chefe', 'mobilli', 'casa-do-triciclo', 'lon-v', 'laquila']) assert.ok(slugs.has(s), s);
+  assert.equal(MARCAS_MOTO[0].slug, 'honda', 'as mais procuradas primeiro');
+
+  const moto = { ...filtrosVazios('motos'), marcas: ['honda', 'yamaha'], ufs: ['sc'] };
+  const urls = montarUrlsBusca(moto, { ...REGRAS_VAZIAS, anoMin: 2020 });
+  assert.deepEqual(urls, [
+    'https://www.olx.com.br/autos-e-pecas/motos/honda/estado-sc?rs=2020&sf=1',
+    'https://www.olx.com.br/autos-e-pecas/motos/yamaha/estado-sc?rs=2020&sf=1',
+  ]);
+  assert.equal(rotuloEndereco(urls[1], moto), 'Yamaha · SC');
+  assert.equal(nomeAutomatico(moto), 'Motos Honda, Yamaha · SC');
+  assert.match(descreverBusca(moto, REGRAS_VAZIAS), /^Motos: Honda, Yamaha · SC/);
+
+  // caminhões: a OLX ignora a marca no endereço, então ele é um só e o título decide
+  const caminhao = { ...filtrosVazios('caminhoes'), marcas: ['volvo', 'mercedes-benz'], ufs: ['sc'] };
+  assert.deepEqual(montarUrlsBusca(caminhao, REGRAS_VAZIAS), ['https://www.olx.com.br/autos-e-pecas/caminhoes/estado-sc?sf=1']);
+  for (const t of ['Volvo FH 540 6x4', 'VOLVO FH540 GLOBETROTTER', 'ACTROS 2651', 'Mercedes bens 710', 'MB 1620 truck', 'M.Benz Atego 2426']) assert.ok(tituloDasMarcas(t, caminhao.marcas), t);
+  for (const t of ['Scania R540 6x4', 'VW Constellation 24.280', 'Caminhão câmbio manual']) assert.equal(tituloDasMarcas(t, caminhao.marcas), false, t);
+  assert.ok(tituloDasMarcas('MAN TGX 28.440 2018', ['man']));
+  assert.equal(tituloDasMarcas('Caminhão manual toco', ['man']), false, '"manual" não é MAN');
+  assert.ok(tituloDasMarcas('Qualquer caminhão', []), 'sem marca, tudo serve');
+
+  const r = REGRAS_VAZIAS;
+  assert.equal(aplicarRegras(anuncio({ titulo: 'Volvo FH 460' }), r, AGORA, caminhao).ok, true);
+  assert.match(aplicarRegras(anuncio({ titulo: 'Scania R450' }), r, AGORA, caminhao).motivo!, /marcas escolhidas/);
+  assert.equal(aplicarRegras(anuncio({ titulo: 'Scania R450' }), r, AGORA, moto).ok, true, 'moto não passa pelo filtro do título');
+
+  // config: marca de caminhão desconhecida sai; moto não tem modelo
+  const c = normalizarConfig({
+    buscas: [
+      { montada: { categoria: 'caminhoes', marcas: ['volvo', 'tesla', 'scania'], ufs: ['sc'] } },
+      { montada: { categoria: 'motos', marcas: ['honda'], modelos: [{ marca: 'honda', modelo: 'cg-160' }], ufs: ['sc'] } },
+    ],
+  });
+  assert.deepEqual(c.buscas[0].montada?.marcas, ['volvo', 'scania']);
+  assert.deepEqual(c.buscas[1].montada?.modelos, []);
+  assert.equal(c.buscas[1].url, 'https://www.olx.com.br/autos-e-pecas/motos/honda/estado-sc?sf=1');
+
+  // trocar as marcas do caminhão reavalia os anúncios já achados, como uma regra nova
+  const depois = { ...c, buscas: c.buscas.map((b, i) => (i === 0 ? { ...b, montada: { ...b.montada!, marcas: ['scania'] } } : b)) };
+  assert.deepEqual(buscasComRegrasNovas(c, depois), [c.buscas[0].id]);
+  const lead: Lead = { id: '9', url: 'https://x', titulo: 'Volvo FH 540', preco: null, cidade: 'Joinville', buscaId: c.buscas[0].id, status: 'fila', motivo: null, encontradoEm: AGORA, enviadoEm: null, respondeuEm: null, ultimaVerificacaoEm: null, mensagem: null, tentativas: 0, real: false };
+  const re = reavaliarComRegrasNovas([lead], depois.buscas, AGORA);
+  assert.equal(re.leads[0].status, 'ignorado');
+  assert.match(re.leads[0].motivo!, /marcas escolhidas/);
+});
+
+test('janela estreita: cidade e data escondidas pela OLX chegam pelos pedaços de texto do card (Amarok SC, 03/12/2026)', () => {
+  const agora = Date.UTC(2026, 11, 3, 22, 0); // 19h em Brasília
+  const url = 'https://sc.olx.com.br/florianopolis-e-regiao/autos-e-pecas/carros-vans-e-utilitarios/volkswagen-amarok-high-cd-2-0-16v-tdi-4x4-dies-aut-2016-1536803400';
+  // O que a janela de 520 px mostrava (sem cidade nem data): era descartado com "data de publicação não lida".
+  const visivel = parseCard(url, 'Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016\n141.000 km\nAceita trocas\n\nR$ 105.900\n\nR$ 99.900\nChat\nDestaque\nAdicionar aos favoritos', agora);
+  assert.equal(visivel?.publicadoEm, null);
+  // Os pedaços de texto do mesmo card, na ordem da página (extensão 0.3.6).
+  const pedacos = ['Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016', '141.000 km', 'Preto', '2.0 - 2.9', 'Pick-up', 'Aceita trocas', 'R$ 105.900', 'R$ 99.900', 'São José, Barreiros', 'Hoje, 18:10', 'Chat', 'Ir para o', 'slide anterior', 'Ir para o', 'próximo slide', 'Slide', '1', 'Slide', '2', 'Destaque', 'Adicionar aos favoritos'];
+  const a = parseCard(url, pedacos.join('\n'), agora);
+  assert.ok(a);
+  assert.equal(a.titulo, 'Volkswagen Amarok High.cd 2.0 16V TDI 4X4 Dies. AUT 2016');
+  assert.equal(a.preco, 99900);
+  assert.equal(a.km, 141000);
+  assert.equal(a.ano, 2016);
+  assert.equal(a.cidade, 'São José, Barreiros');
+  assert.equal(a.publicadoEm, Date.UTC(2026, 11, 3, 21, 10));
+  const v = aplicarRegras(a, { ...REGRAS_VAZIAS, anoMin: 2016, anoMax: 2024, idadeMaxDias: 7, apenasParticular: true, ignorarPatrocinados: true }, agora, { categoria: 'carros', marcas: ['vw-volkswagen'] });
+  assert.equal(v.ok, true, v.motivo ?? '');
+});
+
+test('card em layout que a OLX muda: selo antes do título, cidade e data na mesma linha, selo entre o preço e a cidade, e o título lido do link (0.3.7)', () => {
+  const agora = Date.UTC(2026, 11, 3, 22, 0); // 19h em Brasília
+  const url = 'https://sc.olx.com.br/norte-de-santa-catarina/autos-e-pecas/carros-vans-e-utilitarios/fiat-toro-freedom-2019-1557000111';
+  // Como a lista aparecia no Chrome do primeiro cliente (foto de 03/12/2026): selo sobre a foto, "Festival de carros", "cidade | data".
+  const texto = 'Destaque\nFiat Toro Freedom 1.8 16V Flex Aut. 2019\n88.000 km\nR$ 92.900\nFestival de carros\nOnline\nJoinville, Iririú | Hoje, 18:38\nEnviar mensagem';
+  const a = parseCard(url, texto, agora)!;
+  assert.equal(a.titulo, 'Fiat Toro Freedom 1.8 16V Flex Aut. 2019', 'o selo em cima não é o título');
+  assert.deepEqual([a.preco, a.km, a.ano, a.cidade], [92900, 88000, 2019, 'Joinville, Iririú']);
+  assert.equal(a.publicadoEm, Date.UTC(2026, 11, 3, 21, 38));
+  assert.equal(a.patrocinado, false);
+  assert.equal(aplicarRegras(a, { ...REGRAS_VAZIAS, idadeMaxDias: 7, apenasParticular: true }, agora).ok, true);
+
+  // "Patrocinado" em cima do título continua contando como patrocinado.
+  assert.equal(parseCard(url, `Patrocinado\n${texto}`, agora)!.patrocinado, true);
+  assert.equal(parseCard(url, `Patrocinado\n${texto}`, agora)!.titulo, 'Fiat Toro Freedom 1.8 16V Flex Aut. 2019');
+
+  // Selo que eu nunca vi, entre o preço e a cidade: a cidade é a linha logo antes da data.
+  const novo = parseCard(url, 'Fiat Toro Freedom 1.8 16V Flex Aut. 2019\nR$ 92.900\nOferta relâmpago\nJoinville, Iririú\nHoje, 18:38\nChat', agora)!;
+  assert.equal(novo.cidade, 'Joinville, Iririú');
+  // Sem data no card, vale a regra antiga (primeira linha depois do preço que pode ser cidade).
+  assert.equal(parseCard(url, 'Fiat Toro 2019\nR$ 92.900\nOnline\nJoinville, Iririú\nChat', agora)!.cidade, 'Joinville, Iririú');
+  // Sem preço, a cor do carro não vira cidade.
+  assert.equal(parseCard(url, 'Fiat Toro 2019\n88.000 km\nBranco\nJoinville, Iririú\nHoje, 18:38', agora)!.cidade, 'Joinville, Iririú');
+  // Controles do carrossel juntos numa linha só (janela escondida, 04/12/2026) não viram cidade.
+  assert.equal(parseCard(url, 'Fiat Toro 2019\nR$ 92.900\nChat\nIr para o slide anterior\nIr para o próximo slide\nSlide 1', agora)!.cidade, '');
+
+  // O título que a extensão leu do link do anúncio vale mais que a primeira linha do card; preço ou selo no lugar dele, não.
+  const bagunca = 'Oferta\nR$ 92.900\nJoinville, Iririú | Hoje, 18:38';
+  assert.equal(parseCard(url, bagunca, agora, ' Fiat Toro   Freedom 2019 ')!.titulo, 'Fiat Toro Freedom 2019');
+  assert.equal(parseCard(url, bagunca, agora, 'R$ 92.900')!.titulo, 'Oferta');
+  assert.equal(parseCard(url, bagunca, agora, 'Destaque')!.titulo, 'Oferta');
+  assert.equal(parseCard(url, bagunca, agora, '')!.titulo, 'Oferta');
+  assert.equal(parseCard(url, bagunca, agora, 'Fiat Toro Freedom 2019')!.ano, 2019, 'o ano sai do título certo');
+});
+
+test('mensagem: cidade mal lida ou vazia some junto com a preposição, em vez de ir errada para o vendedor', () => {
+  const tpl = 'Olá, tudo bem? Vi seu anúncio do {titulo} em {cidade}. Busca trocar de carro ou investir em imóveis?';
+  assert.equal(cidadeParaMensagem('Joinville, Iririú'), 'Joinville');
+  assert.equal(cidadeParaMensagem("Santa Bárbara d'Oeste, Centro"), "Santa Bárbara d'Oeste");
+  assert.equal(cidadeParaMensagem('Balneário Camboriú'), 'Balneário Camboriú');
+  for (const ruim of ['', null, undefined, '5.0', 'Até 10x sem juros', '2.0 - 2.9', 'R$ 92.900', 'x'.repeat(60)]) assert.equal(cidadeParaMensagem(ruim), '', String(ruim));
+  assert.equal(renderizar(tpl, { titulo: 'Fiat Toro 2019', cidade: cidadeParaMensagem('Joinville, Iririú'), preco: null }, () => 0), 'Olá, tudo bem? Vi seu anúncio do Fiat Toro 2019 em Joinville. Busca trocar de carro ou investir em imóveis?');
+  assert.equal(renderizar(tpl, { titulo: 'Fiat Toro 2019', cidade: '', preco: null }, () => 0), 'Olá, tudo bem? Vi seu anúncio do Fiat Toro 2019. Busca trocar de carro ou investir em imóveis?');
+  assert.equal(renderizar('Vi o {titulo} por {preco} em {cidade}, ainda tem?', { titulo: 'Gol', cidade: '', preco: null }, () => 0), 'Vi o Gol, ainda tem?');
+  assert.equal(renderizar('Vi o {titulo} por {preco}.', { titulo: 'Gol', cidade: 'X', preco: 45000 }, () => 0), 'Vi o Gol por R$ 45.000.');
+  // a tarefa de envio usa a mesma regra
+  const cfg = { ...configPadrao(), modoSimulado: false, mensagensPadrao: [tpl], buscas: [{ id: 'b', nome: 'B', ativa: true, montada: null, url: 'https://www.olx.com.br/x?q=a', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] };
+  const t = proximaTarefa(cfg, [lead({ id: '111111', status: 'fila', enviadoEm: null, real: false, mensagem: null, titulo: 'Fiat Toro 2019', cidade: '2.0 - 2.9' })], estadoRoboVazio(), AGORA, () => 0);
+  assert.equal(t.tipo, 'enviar');
+  if (t.tipo === 'enviar') assert.match(t.texto, /Vi seu anúncio do Fiat Toro 2019\. Busca/);
+});
+
+test('resposta: aviso de segurança da OLX nas conversas de veículo não é resposta; com o nome de quem está do outro lado, só conta o que essa pessoa disse (0.3.7)', () => {
+  const MINHA = 'Olá, tudo bem? Vi seu anúncio do Amarok 2016 em São José. Busca trocar de carro ou investir em imóveis?';
+  // Conversa de veículo lida em 04/12/2026: a OLX põe o aviso com o horário da abertura, acima da minha mensagem.
+  const aviso = 'Sempre solicite dados do veículo e do vendedor antes de fechar negócio.\nCompre veículos com segurança\n06:47';
+  const semResposta = `Nascimento\nVolkswagen Amarok 2016\n${aviso}\nVocê\n06:47\n${MINHA}\nEnviada\nHoje, 04 de dezembro de 2026\nN\nNascimento\n3 anos na OLX`;
+  assert.equal(detectarResposta(semResposta, MINHA), false, 'o aviso da OLX não é resposta');
+  assert.equal(detectarResposta(semResposta, MINHA, undefined, 'Nascimento'), false);
+  // Aviso que eu nunca vi, com horário: sem o nome viraria resposta; com o nome, não.
+  const outroAviso = `Nascimento\nDica da OLX\n07:10\nNunca pague adiantado.\nVocê\n06:47\n${MINHA}\nNascimento\n3 anos na OLX`;
+  assert.equal(detectarResposta(outroAviso, MINHA), true, 'sem o nome, vale a regra antiga');
+  assert.equal(detectarResposta(outroAviso, MINHA, undefined, 'Nascimento'), false, 'com o nome, só a fala dele conta');
+  const respondeu = `Nascimento\nVolkswagen Amarok 2016\nNascimento\n07:15\nBom dia! Tenho interesse sim.\n${aviso}\nVocê\n06:47\n${MINHA}`;
+  assert.equal(detectarResposta(respondeu, MINHA, undefined, 'Nascimento'), true);
+  assert.equal(detectarResposta(respondeu.replaceAll('Nascimento\n07:15', 'Nascimento Silva\n07:15'), MINHA, undefined, 'Nascimento'), true, 'o campo traz só o primeiro nome');
+  // Nome que não aparece em linha nenhuma da conversa (a OLX mudou o rótulo do campo): vale a regra antiga.
+  assert.equal(detectarResposta(respondeu, MINHA, undefined, 'mensagem'), true);
+  assert.equal(detectarResposta(respondeu, MINHA, undefined, ''), true);
+  // Separador de dia logo depois de um horário não vira mensagem.
+  assert.equal(detectarResposta(`Qualquer coisa\n06:47\nTerça, 01 de dezembro de 2026\nVocê\n06:40\n${MINHA}`, MINHA), false);
+});
+
+test('resposta: mensagem da própria conta nunca conta, nem a do robô nem a que o corretor escreve à mão (07/12/2026)', () => {
+  const MINHA = 'Olá, Vi seu anúncio do Toyota Hilux SW4 SRX 4X4 2.8 TDI 16V Dies. Aut. 2024 em Itapema. Se for vender, pretende investir em outro?';
+  const eu = (autor: string, hora: string, texto: string): FalaDoChat => ({ lado: 'eu', autor, hora, texto });
+  const outro = (autor: string, hora: string, texto: string): FalaDoChat => ({ lado: 'outro', autor, hora, texto });
+
+  // Blocos lidos com o lado da tela (0.3.8). Os quatro primeiros vieram da conversa real "Som de computador" em 07/12.
+  const real = [eu('Você', '09:38', 'Teste do robô 0.3.7\nLida'), outro('S Solutions', '15:58', 'Oi, tudo bem? Melhora o preço?'), eu('Você', '14:53', 'Sim, ainda está disponível.'), outro('S Solutions', '14:49', 'Olá, tudo bem? Vi seu anúncio do Som de computador. Ainda está disponível?')];
+  assert.equal(acharResposta('', 'Teste do robô 0.3.7', 'S', real), null, 'a minha é a mais nova: ninguém respondeu');
+  assert.deepEqual(acharResposta('S Solutions', 'Sim, ainda está disponível.', 'S', real), { autor: 'S Solutions', texto: 'Oi, tudo bem? Melhora o preço?' });
+
+  // O Rafael escreveu à mão depois do robô; em cima da mensagem dele pode vir outro nome que não "Você": o lado manda.
+  assert.equal(acharResposta('', MINHA, 'João', [eu('Admin', '11:30', 'Sou corretor de consórcio.'), eu('Você', '10:15', `${MINHA}\nLida`)]), null);
+  assert.equal(acharResposta('', MINHA, 'João', [eu('Você', '11:30', `Sou corretor de consórcio.\n${MINHA}\nLida`)]), null, 'as duas juntas no mesmo bloco');
+  // Vendedor respondeu e o Rafael continuou a conversa: conta a do vendedor.
+  const conversa = [eu('Você', '12:00', 'Ótimo, posso te ligar?'), outro('João Silva', '11:45', 'Tenho interesse sim'), eu('Você', '10:15', MINHA)];
+  assert.deepEqual(acharResposta('João Silva', MINHA, 'João', conversa), { autor: 'João Silva', texto: 'Tenho interesse sim' });
+  // Fala antiga do vendedor, de antes da mensagem do robô, não conta.
+  assert.equal(acharResposta('João Silva', MINHA, 'João', [eu('Você', '10:15', MINHA), outro('João Silva', '09:00', 'Ainda tenho')]), null);
+
+  // Sem os blocos (extensão 0.3.7), pelo texto.
+  const topo = 'Toyota Hilux SW4\nJoão Silva';
+  assert.equal(detectarResposta(`${topo}\nVocê\n11:30\nSou corretor de consórcio.\n${MINHA}\nLida`, MINHA, undefined, 'João'), false, 'bloco com duas minhas');
+  assert.equal(detectarResposta(`${topo}\nAdmin\n11:30\nSou corretor de consórcio.\nVocê\n10:15\n${MINHA}`, MINHA, undefined, 'João'), false, 'outro nome do meu lado não é o vendedor');
+  assert.equal(detectarResposta(`Invest Cartas\n10:15\n${MINHA}\nLida`, MINHA), false, 'a mensagem do robô com outro nome em cima continua sendo minha');
+  assert.equal(detectarResposta(`Admin\n11:30\nSou corretor.\n${MINHA}\nLida`, MINHA), false, 'bloco do robô com outro nome em cima');
+  assert.deepEqual(acharResposta(`${topo}\nJoão Silva\n11:45\nTenho interesse sim\nVocê\n10:15\n${MINHA}`, MINHA, 'João'), { autor: 'João Silva', texto: 'Tenho interesse sim' });
+});
+
+test('envio: conversa que já tinha mensagem minha não recebe outra; envio sem confirmação conta; falhas seguidas desaceleram sem queimar a fila (0.3.7)', async () => {
+  const a = await import('@/lib/olx/armazem');
+  const ap = await import('@/lib/olx/aplicar');
+  a.usarRepo(new RepoMemoria());
+  const C = 'c_envio';
+  await a.gravarConfig(C, { ...configPadrao(), modoSimulado: false, buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] });
+  const card = (id: string) => ({ url: `https://sc.olx.com.br/a/carro-teste-${id}`, texto: `Carro ${id}\nR$ 50.000\nJoinville\nHoje, 10:00`, titulo: `Carro ${id} do link` });
+  await ap.aplicarBusca(C, 'b1', ['2000001', '2000002', '2000003', '2000004', '2000005', '2000006'].map(card), AGORA);
+  const ver = async (id: string) => (await a.lerLeads(C)).find((x) => x.id === id)!;
+  assert.equal((await ver('2000001')).titulo, 'Carro 2000001 do link', 'o título que a extensão leu do link entra no lead');
+
+  // 1) O cliente já tinha falado com o vendedor por conta própria: sai da fila, não conta como envio do robô.
+  await ap.aplicarEnvio(C, { leadId: '2000001', ok: false, simulado: false, jaHavia: true, motivo: 'a conversa já tinha mensagem sua; não escrevi de novo' }, AGORA, () => 0);
+  assert.deepEqual([(await ver('2000001')).status, (await ver('2000001')).real], ['descartado', false]);
+  assert.match((await ver('2000001')).motivo!, /já tinha conversa/);
+  assert.equal((await a.lerEstadoRobo(C)).envios.length, 0);
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio ?? null, null, 'não é falha');
+
+  // 2) Uma tentativa falhou sem confirmar; na seguinte a mensagem já estava no chat: foi o robô que mandou.
+  await ap.aplicarEnvio(C, { leadId: '2000002', ok: false, simulado: false, motivo: 'a página não respondeu em 240 s' }, AGORA, () => 0);
+  assert.deepEqual([(await ver('2000002')).status, (await ver('2000002')).tentativas], ['fila', 1]);
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio?.seguidas, 1);
+  assert.equal((await a.lerEstadoRobo(C)).proximoEnvioApos, AGORA + 2 * 60_000, 'uma falha: tenta de novo em 2 minutos');
+  await ap.aplicarEnvio(C, { leadId: '2000002', ok: false, simulado: false, jaHavia: true }, AGORA + 1, () => 0);
+  const dois = await ver('2000002');
+  assert.deepEqual([dois.status, dois.real, dois.enviadoEm, dois.mensagem], ['enviado', true, AGORA + 1, null]);
+  assert.equal((await a.lerEstadoRobo(C)).envios.length, 1, 'conta no teto do dia');
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio ?? null, null, 'o chat abriu e foi lido: zera as falhas');
+
+  // 3) Apertou enviar, a caixa esvaziou, mas a mensagem não foi vista: conta como enviada, com a ressalva.
+  await ap.aplicarEnvio(C, { leadId: '2000003', ok: true, simulado: false, texto: 'msg', naoConfirmado: true, motivo: 'enviei, mas não vi a mensagem aparecer no chat' }, AGORA + 2, () => 0);
+  const tres = await ver('2000003');
+  assert.deepEqual([tres.status, tres.real, tres.mensagem], ['enviado', true, 'msg']);
+  assert.match(tres.motivo!, /não vi a mensagem/);
+  assert.equal((await a.lerEstadoRobo(C)).envios.length, 2);
+
+  // 4) Falhas seguidas (caixa não achada): as duas primeiras gastam tentativa do anúncio; da terceira em diante o
+  // defeito é da página, o anúncio fica na fila sem gastar tentativa e o próximo envio espera uma hora.
+  const falha = { ok: false, simulado: false, motivo: 'caixa de mensagem não encontrada (página "Chat"; campos: nenhum)' };
+  await ap.aplicarEnvio(C, { leadId: '2000004', ...falha }, AGORA + 3, () => 0);
+  await ap.aplicarEnvio(C, { leadId: '2000004', ...falha }, AGORA + 4, () => 0);
+  assert.deepEqual([(await ver('2000004')).status, (await ver('2000004')).tentativas], ['erro', 2]);
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio?.seguidas, 2);
+  await ap.aplicarEnvio(C, { leadId: '2000005', ...falha }, AGORA + 5, () => 0);
+  assert.equal(FALHAS_ENVIO_SEGUIDAS, 3);
+  assert.deepEqual([(await ver('2000005')).status, (await ver('2000005')).tentativas], ['fila', 0], 'não queima o anúncio');
+  const parado = await a.lerEstadoRobo(C);
+  assert.equal(parado.falhasEnvio?.seguidas, 3);
+  assert.equal(parado.proximoEnvioApos, AGORA + 5 + 60 * 60_000, 'espera uma hora');
+  await ap.aplicarEnvio(C, { leadId: '2000005', ...falha }, AGORA + 6, () => 0);
+  assert.deepEqual([(await ver('2000005')).status, (await ver('2000005')).tentativas, (await a.lerEstadoRobo(C)).falhasEnvio?.seguidas], ['fila', 0, 4]);
+  // anúncio removido ou de loja no meio não zera nem soma (o chat nem foi aberto)
+  await ap.aplicarEnvio(C, { leadId: '2000006', ok: false, simulado: false, definitivo: true, motivo: 'anúncio removido' }, AGORA + 7, () => 0);
+  assert.equal((await ver('2000006')).status, 'descartado');
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio?.seguidas, 4);
+
+  // o diagnóstico mostra e a vigia avisa
+  const entrada = contaSaudavel({});
+  const comFalhas = { ...entrada, estado: { ...entrada.estado, falhasEnvio: parado.falhasEnvio } };
+  const item = diagnosticar(comFalhas).find((i) => i.id === 'envio');
+  assert.equal(item?.nivel, 'erro');
+  assert.match(item?.titulo ?? '', /3 envios falharam/);
+  assert.match(item?.detalhe ?? '', /caixa de mensagem não encontrada/);
+  assert.ok('envio' in (problemasDaVigia(comFalhas) ?? {}));
+  assert.ok(!('envio' in (problemasDaVigia(entrada) ?? {})));
+
+  // quando um envio sai, volta ao normal
+  await ap.aplicarEnvio(C, { leadId: '2000005', ok: true, simulado: false, texto: 'msg' }, AGORA + 8, () => 0);
+  assert.equal((await a.lerEstadoRobo(C)).falhasEnvio ?? null, null);
+  assert.equal((await ver('2000005')).status, 'enviado');
+
+  // erro da extensão numa tarefa fica à vista no painel
+  await ap.aplicarErro(C, 'não consegui ler a busca: a página demorou para carregar', AGORA + 9);
+  assert.match((await a.lerEstadoRobo(C)).ultimoErro!, /demorou para carregar/);
+  a.usarRepo(null);
+});
+
+test('conferência do chat: no máximo 15 conversas por rodada, as mais atrasadas primeiro, e as antigas com menos frequência (0.3.7)', () => {
+  const MIN = 60_000;
+  assert.equal(intervaloDoChatMs(1 * H, 30), 30 * MIN);
+  assert.equal(intervaloDoChatMs(10 * H, 30), 2 * H);
+  assert.equal(intervaloDoChatMs(48 * H, 30), 6 * H);
+  assert.equal(intervaloDoChatMs(5 * 24 * H, 30), 12 * H);
+  const env = (id: string, haH: number, vistoHaH: number | null) => lead({ id, status: 'enviado', real: true, enviadoEm: AGORA - haH * H, ultimaVerificacaoEm: vistoHaH == null ? null : AGORA - vistoHaH * H });
+  // recém-enviado e nunca conferido: entra depois de 30 min
+  assert.deepEqual(chatsDaVez([env('a', 0.2, null)], AGORA, 30).map((l) => l.id), []);
+  assert.deepEqual(chatsDaVez([env('a', 0.6, null)], AGORA, 30).map((l) => l.id), ['a']);
+  // enviado há 2 dias: de 6 em 6 horas
+  assert.deepEqual(chatsDaVez([env('b', 48, 5)], AGORA, 30).map((l) => l.id), []);
+  assert.deepEqual(chatsDaVez([env('b', 48, 7)], AGORA, 30).map((l) => l.id), ['b']);
+  // ensaio e quem já respondeu não entram
+  assert.deepEqual(chatsDaVez([lead({ id: 'c', status: 'enviado', real: false, enviadoEm: AGORA - H }), lead({ id: 'd', status: 'respondeu', real: true, enviadoEm: AGORA - H })], AGORA, 30), []);
+  // 40 conversas na vez: só 15 por rodada, a mais atrasada (proporcionalmente) primeiro
+  const muitas = Array.from({ length: 40 }, (_, i) => env(`m${i}`, 2, 0.6 + i * 0.01));
+  const vez = chatsDaVez(muitas, AGORA, 30);
+  assert.equal(vez.length, MAX_CHATS_RODADA);
+  assert.equal(vez[0].id, 'm39');
+  // a tarefa de monitorar leva só as da vez e, sem nenhuma na vez, o robô segue para a busca
+  const cfg = { ...configPadrao(), buscas: [{ id: 'b1', nome: 'B1', ativa: true, montada: null, url: 'https://www.olx.com.br/x?q=a', urls: [], maxPaginas: 1, regras: { ...REGRAS_VAZIAS }, mensagens: [] }] };
+  const t = proximaTarefa(cfg, muitas, { ...estadoRoboVazio(), ultimoMonitorEm: AGORA - 31 * MIN }, AGORA);
+  assert.equal(t.tipo, 'monitorar');
+  if (t.tipo === 'monitorar') assert.equal(t.alvos.length, 15);
+  assert.equal(proximaTarefa(cfg, [env('b', 48, 5)], { ...estadoRoboVazio(), ultimoMonitorEm: AGORA - 31 * MIN }, AGORA).tipo, 'buscar');
+});
+
+test('versão mínima 0.3.7: as anteriores travavam o envio com a janela do robô escondida', () => {
+  assert.equal(VERSAO_MINIMA_EXTENSAO, '0.3.7');
+  assert.equal(versaoMenor('0.3.6', VERSAO_MINIMA_EXTENSAO), true);
+  assert.equal(versaoMenor(VERSAO_ATUAL_EXTENSAO, VERSAO_MINIMA_EXTENSAO), false);
 });

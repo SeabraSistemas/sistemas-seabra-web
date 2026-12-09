@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { contexto, falha, SEM_CACHE } from '@/lib/olx/acesso';
-import { atualizarEstado, atualizarLeads, gravarConfig } from '@/lib/olx/armazem';
+import { atualizarEstado, atualizarLeads, gravarConfig, lerConfig } from '@/lib/olx/armazem';
 import { buscasComRegrasNovas, reavaliarComRegrasNovas } from '@/lib/olx/funil';
 import { normalizarConfig } from '@/lib/olx/config';
 
@@ -21,6 +21,8 @@ export async function PUT(request: Request) {
   try {
     const id = ctx.dono.id;
     const nova = normalizarConfig(corpo);
+    // Painel aberto de antes da configuração guiada salva sem `inicio`: fica o que está gravado.
+    if (!corpo || typeof corpo !== 'object' || !('inicio' in corpo)) nova.inicio = (await lerConfig(id)).inicio;
     const antes = await gravarConfig(id, nova);
     // Saiu do ensaio: o que o ensaio antigo só digitou (sem enviar) volta para a fila, senão o envio nunca chegaria neles.
     if (antes.modoSimulado && !nova.modoSimulado) {
