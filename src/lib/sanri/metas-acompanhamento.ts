@@ -16,7 +16,7 @@ export type Unidade = 'pct' | 'g_dia' | 'litros' | 'contagem' | 'nota';
 export type Canal = 'painel' | 'whatsapp' | 'email';
 
 /** Metas que o site deixa lançar (as outras vêm do sistema). */
-export const TIPOS_LANCAMENTO = ['limpeza', 'kesia_manejo', 'kesia_compras', 'kesia_documentos', 'cbt', 'ccs_individual', 'contagem'] as const;
+export const TIPOS_LANCAMENTO = ['limpeza', 'kesia_manejo', 'kesia_compras', 'kesia_documentos', 'cbt', 'ccs_individual', 'contagem', 'baias'] as const;
 export type TipoLancamento = (typeof TIPOS_LANCAMENTO)[number];
 
 export const ROTULO_LANCAMENTO: Record<TipoLancamento, string> = {
@@ -27,6 +27,7 @@ export const ROTULO_LANCAMENTO: Record<TipoLancamento, string> = {
   cbt: 'CBT do tanque (laudo do laticínio)',
   ccs_individual: 'CCS individual (laudo)',
   contagem: 'Contagem do rebanho',
+  baias: 'Conferência das baias',
 };
 
 export const ROTULO_CANAL: Record<Canal, string> = { painel: 'Painel', whatsapp: 'WhatsApp', email: 'E-mail' };
@@ -85,6 +86,14 @@ export interface ResultadoMetas {
   regraDeOuro: { minimo: number; partos: ParteRegra; obitos: ParteRegra; contagem: boolean | null; ok: boolean };
   metas: MetaResultado[];
   totais: Record<Responsavel, Totais>;
+  /** Conferência mensal: mês com animal na baia errada = a equipe de campo perde o prêmio do mês. */
+  baias: ConferenciaBaias;
+}
+
+export interface ConferenciaBaias {
+  meses: { mes: string; ok: boolean; nota: string | null }[];
+  perdidos: number;
+  desconto: number;
 }
 
 export interface CanalEnvio {
@@ -271,6 +280,16 @@ function totais(v: unknown): Totais {
   return { premio: n(o.premio) ?? 0, maximo: n(o.maximo) ?? 0, teto: n(o.teto) ?? 0, medidas: n(o.medidas) ?? 0, metas: n(o.metas) ?? 0 };
 }
 
+function baias(v: unknown): ConferenciaBaias {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const meses = Array.isArray(o.meses) ? (o.meses as Record<string, unknown>[]) : [];
+  return {
+    meses: meses.map((m) => ({ mes: String(m.mes ?? ''), ok: m.ok === true, nota: typeof m.nota === 'string' ? m.nota : null })),
+    perdidos: n(o.perdidos) ?? 0,
+    desconto: n(o.desconto) ?? 0,
+  };
+}
+
 /** jsonb de metas_premio_resultado → ResultadoMetas (null se faltar o essencial). */
 export function mapResultado(v: unknown): ResultadoMetas | null {
   if (!v || typeof v !== 'object') return null;
@@ -322,6 +341,7 @@ export function mapResultado(v: unknown): ResultadoMetas | null {
     },
     metas,
     totais: { campo: totais(t.campo), escritorio: totais(t.escritorio) },
+    baias: baias(o.baias),
   };
 }
 
@@ -371,8 +391,8 @@ export function validarLancamento(c: Record<string, unknown>, hoje: string): Nov
     if (ate == null || !Number.isInteger(ate) || ate < 0 || ate > total) return 'cabras até 1 milhão: de 0 até o total analisado';
     return { metaId: tipo, dataReferencia: data, valor: 0, numerador: ate, denominador: total, nota };
   }
-  if (tipo === 'contagem') {
-    if (c.valor !== 0 && c.valor !== 1 && c.valor !== '0' && c.valor !== '1') return 'a contagem bateu com o sistema?';
+  if (tipo === 'contagem' || tipo === 'baias') {
+    if (c.valor !== 0 && c.valor !== 1 && c.valor !== '0' && c.valor !== '1') return tipo === 'baias' ? 'os animais estavam na baia certa?' : 'a contagem bateu com o sistema?';
     return { metaId: tipo, dataReferencia: data, valor: Number(c.valor), numerador: null, denominador: null, nota };
   }
   const v = numero(c.valor);
@@ -391,6 +411,8 @@ export function lancamentoTexto(l: Pick<Lancamento, 'metaId' | 'valor' | 'numera
       return `${l.numerador ?? 0} de ${l.denominador ?? 0} cabras até 1 milhão`;
     case 'contagem':
       return l.valor === 1 ? 'igual ao sistema' : 'diferente do sistema';
+    case 'baias':
+      return l.valor === 1 ? 'todos na baia certa' : 'animal na baia errada';
     case 'cbt':
       return `${num(l.valor, 0)} mil UFC/mL`;
     default:

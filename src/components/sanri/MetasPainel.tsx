@@ -152,6 +152,7 @@ export function MetasPainel() {
               'Regra de ouro',
               `Partos (com natimortos) e óbitos lançados no sistema em até 2 dias, em pelo menos ${REGRA_DE_OURO.minimoEmDia}% dos casos, e a contagem do rebanho igual ao sistema. Sem isso, as três metas de mortalidade ficam sem prêmio no semestre.`,
             ],
+            ['Baia certa, todo mês', 'A Késia confere as baias uma vez por mês. Animal trocado sem lançar no sistema: a equipe perde o prêmio daquele mês.'],
             ['O 14º salário continua', 'O prêmio do semestre vem por cima do que a equipe já recebe.'],
           ].map(([t, d]) => (
             <li key={t} className="flex flex-col gap-1 rounded-card border border-rule bg-paper p-4 shadow-card">

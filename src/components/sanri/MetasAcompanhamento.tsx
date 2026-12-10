@@ -146,6 +146,39 @@ function RegraDeOuro({ r }: { r: ResultadoMetas }) {
   );
 }
 
+function Baias({ r }: { r: ResultadoMetas }) {
+  const b = r.baias;
+  return (
+    <section aria-label="Conferência das baias" className="flex flex-col gap-2 rounded-card border border-rule bg-paper p-4 shadow-card">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-lg font-bold text-ink">Conferência das baias</h3>
+        <Info>
+          <p>
+            Todo mês a Késia confere se cada animal está na baia que consta no sistema. Se algum foi trocado sem lançar, a equipe de
+            campo perde o prêmio daquele mês (um sexto do semestre).
+          </p>
+        </Info>
+      </div>
+      {b.meses.length === 0 ? (
+        <span className="text-sm text-ink-2">Nenhuma conferência no semestre</span>
+      ) : (
+        <div className="flex flex-col">
+          {b.meses.map((m) => (
+            <div key={m.mes} className="flex items-baseline justify-between gap-3 border-t border-rule py-2 first:border-t-0">
+              <span className="text-sm text-ink-1">
+                {m.mes.slice(5)}/{m.mes.slice(0, 4)}
+                {m.nota ? ` · ${m.nota}` : ''}
+              </span>
+              <span className={cn('text-sm font-semibold', m.ok ? 'text-sage' : 'text-erro')}>{m.ok ? 'todos certos' : 'perdeu o mês'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!r.previa && b.desconto > 0 && <span className="text-sm font-semibold text-erro">Desconto no prêmio: {reais(b.desconto)}</span>}
+    </section>
+  );
+}
+
 function LinhaMeta({ m, previa }: { m: MetaResultado; previa: boolean }) {
   const valor = valorTexto(m);
   return (
@@ -294,7 +327,7 @@ function FormLancamento({ dataPadrao, hoje }: { dataPadrao: string; hoje: string
       const corpo =
         tipo === 'ccs_individual'
           ? { metaId: tipo, data, numerador: ate, denominador: total, nota }
-          : { metaId: tipo, data, valor: tipo === 'contagem' ? Number(valor) : valor, nota };
+          : { metaId: tipo, data, valor: tipo === 'contagem' || tipo === 'baias' ? Number(valor) : valor, nota };
       const r = await fetch('/sanri/api/metas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
       const j = (await r.json().catch(() => ({}))) as { erro?: string };
       if (!r.ok) {
@@ -357,13 +390,13 @@ function FormLancamento({ dataPadrao, hoje }: { dataPadrao: string; hoje: string
             </Rotulo>
           </div>
         )}
-        {tipo === 'contagem' && (
+        {(tipo === 'contagem' || tipo === 'baias') && (
           <fieldset className="flex flex-col gap-1.5 text-sm">
-            <legend className="mb-1.5 font-medium text-ink-1">Bateu com o sistema?</legend>
+            <legend className="mb-1.5 font-medium text-ink-1">{tipo === 'baias' ? 'Animais nas baias certas?' : 'Bateu com o sistema?'}</legend>
             <div className="flex gap-2">
               {[
-                ['1', 'Igual'],
-                ['0', 'Diferente'],
+                ['1', tipo === 'baias' ? 'Todos certos' : 'Igual'],
+                ['0', tipo === 'baias' ? 'Teve erro' : 'Diferente'],
               ].map(([v, r]) => (
                 <button
                   key={v}
@@ -389,7 +422,7 @@ function FormLancamento({ dataPadrao, hoje }: { dataPadrao: string; hoje: string
       </div>
       {recado && <Aviso tom={recado.tom}>{recado.texto}</Aviso>}
       <div>
-        <PainelBotao type="submit" disabled={enviando || (tipo === 'contagem' && valor === '')}>
+        <PainelBotao type="submit" disabled={enviando || ((tipo === 'contagem' || tipo === 'baias') && valor === '')}>
           {enviando ? 'Lançando…' : 'Lançar'}
         </PainelBotao>
       </div>
@@ -481,7 +514,7 @@ export function MetasAcompanhamento({
           <p>
             O sistema calcula sozinho cada meta com os dados lançados no app: mortalidade, ganho de peso, recria, matrizes, prenhez e
             leite. Cada meta paga R$ 25, R$ 50 ou R$ 75 conforme a faixa atingida (50%, 75% ou 100% da meta). Vistoria de limpeza,
-            notas do escritório, CBT, CCS individual e contagem do rebanho são lançadas aqui embaixo. O semestre fecha em junho e em
+            notas do escritório, CBT, CCS individual, contagem do rebanho e conferência das baias são lançadas aqui embaixo. O semestre fecha em junho e em
             dezembro; até lá, o resultado é parcial.
           </p>
         </Info>
@@ -521,6 +554,7 @@ export function MetasAcompanhamento({
         <>
           <Resumo r={r} />
           <RegraDeOuro r={r} />
+          <Baias r={r} />
           <ListaMetas r={r} />
         </>
       )}
@@ -572,7 +606,7 @@ export function MetasAcompanhamento({
           <p>
             Vistoria e escritório: nota de 0 a 10, entra a média do semestre (os quesitos ficam a definir pela Maria). CBT: o laudo
             mensal do laticínio, em mil UFC/mL. CCS individual: quantas cabras ficaram até 1 milhão e quantas foram analisadas, a cada
-            dois meses. Contagem: se a contagem do rebanho bateu com o sistema; vale a última do semestre.
+            dois meses. Contagem: se a contagem do rebanho bateu com o sistema; vale a última do semestre. Baias: uma conferência por mês; vale a última do mês.
           </p>
         </Info>
       </div>

@@ -299,6 +299,31 @@ function montarSlides(): Slide[] {
       ),
     },
     {
+      nome: 'Baias',
+      corpo: (
+        <Quadro tom="atencao" area="Conferência das baias" titulo="Cada animal na baia certa">
+          <div className="grid items-stretch" style={{ gridTemplateColumns: '1fr 1fr', gap: u(2) }}>
+            {[
+              ['Trocou de baia', 'lança no sistema', 'a Késia confere uma vez por mês'],
+              ['Achou erro', 'sem prêmio naquele mês', 'os outros meses continuam valendo'],
+            ].map(([t, regraTxt, obs]) => (
+              <div key={t} className="flex flex-col justify-between" style={{ background: '#ffffff', borderRadius: u(1.4), padding: u(2.4), gap: u(1.4) }}>
+                <span className="font-bold" style={{ ...fs(3.6, 1.05), letterSpacing: '-0.015em', color: TINTA }}>
+                  {t}
+                </span>
+                <span className="font-bold" style={{ ...fs(2.5, 1.15), color: AMBAR }}>
+                  {regraTxt}
+                </span>
+                <span className="font-semibold" style={{ ...fs(1.9, 1.2), color: TINTA_2 }}>
+                  {obs}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Quadro>
+      ),
+    },
+    {
       nome: 'Regra de ouro',
       corpo: (
         <Quadro tom="atencao" area="Regra de ouro" titulo="Tudo lançado no sistema">
